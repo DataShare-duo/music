@@ -6,6 +6,18 @@
 
 ## 1、用户界面与使用
 
+### Windows 桌面版 v0.1.1（预览）
+
+[下载听见音乐 v0.1.1 EXE（Windows 11 x64）](https://github.com/DataShare-duo/music/releases/download/v0.1.1/Tingjian-Windows-x64-v0.1.1.exe)
+
+下载后双击运行，前后端随 EXE 启动。点击右上角关闭或最小化会隐藏到系统托盘，音乐继续播放；要退出或升级，请先右键点击托盘图标，选择「退出」
+
+需要 WebView2 Runtime，曲库、头像和历史记录独立保存在 `%LOCALAPPDATA%\DataShare\Music\music.db`，更多操作见[桌面版说明](docs/desktop.md)
+
+预览版曾在测试机遇到音源连接超时，联网搜索与在线播放仍取决于网络和音源可用性
+
+### 网页版
+
 ![听见音乐系统首页：音乐推荐、歌曲来源与底部播放器](docs/images/homepage.png)
 
 打开页面即可搜索和播放，无需注册、登录或输入账号密码

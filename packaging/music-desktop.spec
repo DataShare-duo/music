@@ -61,6 +61,7 @@ resource_version = VSVersionInfo(
                     [
                         StringStruct("CompanyName", "DataShare"),
                         StringStruct("FileDescription", "听见音乐"),
+                        StringStruct("FileVersion", package_version),
                         StringStruct("OriginalFilename", "听见音乐.exe"),
                         StringStruct("ProductName", "听见音乐"),
                         StringStruct("ProductVersion", package_version),

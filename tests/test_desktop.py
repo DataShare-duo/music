@@ -1,13 +1,63 @@
 import asyncio
 import base64
 import sqlite3
+import sys
 from contextlib import closing
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock
 
 from alembic.script import ScriptDirectory
 from httpx import ASGITransport, AsyncClient
 
 from music.core.config import ROOT
-from music.desktop import create_desktop_app
+from music.desktop import create_desktop_app, show_window
+
+
+def test_window_close_hides_until_tray_exit(tmp_path, monkeypatch):
+    close_event, minimize_event = MagicMock(), MagicMock()
+    window = Mock(events=SimpleNamespace(closing=close_event, minimized=minimize_event))
+    tray = Mock()
+    pystray = SimpleNamespace(
+        Icon=Mock(return_value=tray),
+        Menu=lambda *items: items,
+        MenuItem=lambda title, action, **kwargs: action,
+    )
+
+    def run_gui(run_tray, **kwargs):
+        run_tray()
+        close = close_event.__iadd__.call_args.args[0]
+        minimize = minimize_event.__iadd__.call_args.args[0]
+        restore, quit_from_tray = pystray.Icon.call_args.args[3]
+
+        assert close() is False
+        window.hide.assert_called_once_with()
+        window.destroy.assert_not_called()
+
+        restore(tray, None)
+        window.show.assert_called_once_with()
+        window.restore.assert_called_once_with()
+        minimize()
+        assert window.hide.call_count == 2
+
+        def destroy():
+            assert close() is True
+
+        window.destroy.side_effect = destroy
+        quit_from_tray(tray, None)
+        window.destroy.assert_called_once_with()
+        assert window.hide.call_count == 2
+
+    monkeypatch.setitem(sys.modules, "pystray", pystray)
+    monkeypatch.setitem(
+        sys.modules,
+        "webview",
+        SimpleNamespace(create_window=Mock(return_value=window), start=run_gui),
+    )
+    monkeypatch.setitem(sys.modules, "PIL", SimpleNamespace(Image=MagicMock()))
+
+    show_window("http://127.0.0.1:12345", tmp_path)
+    tray.run.assert_called_once_with()
+    tray.stop.assert_called_once_with()
 
 
 async def test_desktop_build_serves_same_origin_and_migrates_its_own_database(tmp_path, monkeypatch):

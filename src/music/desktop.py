@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 from urllib.request import ProxyHandler, build_opener
 
@@ -149,12 +149,20 @@ def show_window(url: str, data_dir: Path) -> None:
 
     icon_file = ROOT / "packaging" / "music.ico"
     window = webview.create_window(TITLE, url, width=1200, height=820, min_size=(680, 500))
+    quitting = Event()
 
     def restore_window(icon, item):
         window.show()
         window.restore()
 
+    def close_to_tray():
+        if quitting.is_set():
+            return True
+        window.hide()
+        return False  # Cancel pywebview's close so playback and the backend stay alive.
+
     def exit_window(icon, item):
+        quitting.set()
         window.destroy()
 
     with Image.open(icon_file) as source:
@@ -168,6 +176,7 @@ def show_window(url: str, data_dir: Path) -> None:
             pystray.MenuItem("退出", exit_window),
         ),
     )
+    window.events.closing += close_to_tray
     window.events.minimized += window.hide
     try:
         webview.start(
