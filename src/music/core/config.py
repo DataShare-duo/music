@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -6,7 +7,7 @@ from dotenv import dotenv_values
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[3]
 
 
 def default_keywords() -> list[str]:
