@@ -134,6 +134,43 @@ it('retains source selection on search without the removed explanatory strip', a
   expect(toolbar.textContent).not.toContain('多源验证')
 })
 
+it('desktop submits aggregate searches and keeps the actual five-source rows visible', async () => {
+  app.unmount()
+  const emptyHistory = { epoch: 0, items: [] }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({
+      active: false,
+      avatar: '',
+      favorite: [],
+      like: [],
+      search: emptyHistory,
+      recent: emptyHistory,
+    }),
+  )
+  const linked = { ...track, play_source: 'qq', play_source_name: 'QQ音乐' } as const
+  vi.mocked(api).mockResolvedValue({ ...list, items: [linked] })
+  app = createApp(App, { desktop: true }).use(createPinia())
+  app.mount(root)
+  await rendered()
+  const navigation = [...root.querySelectorAll<HTMLButtonElement>('aside button')].find((item) =>
+    item.textContent?.includes('搜索歌曲'),
+  )!
+  navigation.click()
+  await nextTick()
+  const input = root.querySelector<HTMLInputElement>('.search-page-form input')!
+  input.value = '晴天'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  root
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await rendered()
+  expect(api).toHaveBeenCalledWith('/search?q=' + encodeURIComponent('晴天') + '&page=1', {
+    signal: expect.any(AbortSignal),
+  })
+  expect(root.querySelector('.sources')).toBeNull()
+  expect(root.querySelector('.source-col')?.textContent).toContain('QQ音乐')
+})
+
 it('updates a current row to the actual source returned by the playback session', async () => {
   await rendered()
   const player = usePlayer(pinia)

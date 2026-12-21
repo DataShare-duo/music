@@ -125,9 +125,9 @@ class LyricsService:
     def __init__(self, service):
         self.service = service
 
-    async def get(self, playback_id):
+    async def get(self, playback_id, transport="direct"):
         service = self.service
-        pb = await service.get_playback(playback_id, "direct")
+        pb = await service.get_playback(playback_id, transport)
         track = pb.play_track or {}
         source, track_id = pb.play_source, str(track.get("source_track_id") or "")
         if (

@@ -13,6 +13,8 @@ import {
 import { sourceNames, time } from '../api'
 import { usePlayer } from '../stores/player'
 import Cover from './Cover.vue'
+defineProps<{ desktop?: boolean }>()
+const emit = defineEmits<{ expand: [] }>()
 const player = usePlayer(),
   element = ref<HTMLAudioElement>()
 onMounted(() => element.value && player.attach(element.value))
@@ -21,7 +23,14 @@ onUnmounted(() => player.detach())
 <template>
   <footer class="player" aria-label="音乐播放器">
     <audio ref="element" preload="metadata" />
-    <div v-if="player.current" class="now">
+    <component
+      :is="desktop ? 'button' : 'div'"
+      v-if="player.current"
+      class="now"
+      :class="{ 'now-desktop': desktop }"
+      :aria-label="desktop ? '展开播放器' : undefined"
+      @click="desktop && emit('expand')"
+    >
       <Cover
         :key="player.current.id"
         :url="player.current.cover_url"
@@ -34,7 +43,7 @@ onUnmounted(() => player.detach())
           {{ player.session?.play_source_name || sourceNames[player.current.source] }}</small
         >
       </div>
-    </div>
+    </component>
     <div v-else class="now">
       <div class="placeholder"><Headphones :size="20" /></div>
       <div class="now-text"><b>让好音乐，陪你一会儿</b><small>选择一首歌曲，开始聆听</small></div>
@@ -45,18 +54,30 @@ onUnmounted(() => player.detach())
           <SkipBack :size="17" /></button
         ><button
           class="main-play"
-          :aria-label="player.playing ? '暂停' : player.failed ? '重试播放' : '播放'"
+          :aria-label="
+            player.continuing
+              ? '暂停自动续播'
+              : player.playing
+                ? '暂停'
+                : player.failed
+                  ? '重试播放'
+                  : '播放'
+          "
           @click="player.toggle()"
-          :disabled="!player.current || player.loading"
+          :disabled="
+            (!player.current && !player.resumeContinuation) ||
+            (player.loading && !player.continuing)
+          "
         >
-          <LoaderCircle v-if="player.loading" class="spin" :size="19" /><RotateCcw
-            v-else-if="player.failed"
-            :size="18"
-          /><Pause v-else-if="player.playing" :size="18" fill="currentColor" /><Play
-            v-else
+          <Pause v-if="player.continuing" :size="18" fill="currentColor" /><LoaderCircle
+            v-else-if="player.loading"
+            class="spin"
+            :size="19"
+          /><RotateCcw v-else-if="player.failed" :size="18" /><Pause
+            v-else-if="player.playing"
             :size="18"
             fill="currentColor"
-          /></button
+          /><Play v-else :size="18" fill="currentColor" /></button
         ><button aria-label="下一首" @click="player.next(1)" :disabled="!player.current">
           <SkipForward :size="17" />
         </button>
@@ -90,3 +111,18 @@ onUnmounted(() => player.detach())
     </div>
   </footer>
 </template>
+<style scoped>
+.now-desktop {
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.now-desktop:hover .now-text b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+</style>

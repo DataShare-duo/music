@@ -173,3 +173,35 @@ it('does not let an old list response resurrect a newly hidden song', () => {
   player.restoreVerified([song(1)], player.availabilityRevision)
   expect(player.hiddenIds.has(1)).toBe(false)
 })
+
+it('desktop natural ending starts a deferred playback from home instead of its current list', async () => {
+  player.enableDesktop()
+  await player.play(song(1), [song(1), song(2)])
+  player.rememberRecommendations([song(1), song(9)])
+  element.dispatchEvent(new Event('ended'))
+  await vi.waitFor(() => expect(player.current?.id).toBe(9))
+  expect(post).toHaveBeenLastCalledWith(
+    '/desktop/songs/9/playbacks',
+    { client_request_id: expect.any(String), defer_click: true },
+    { signal: expect.any(AbortSignal) },
+  )
+  expect(player.queue.map((item) => item.id)).toEqual([1, 9])
+  expect(player.started).toBeNull()
+})
+
+it('pausing desktop recommendations ignores a late refill result', async () => {
+  player.enableDesktop()
+  await player.play(song(1), [song(1)])
+  let finish!: (result: object) => void
+  vi.mocked(api).mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+  element.dispatchEvent(new Event('ended'))
+  expect(player.continuing).toBe(true)
+  expect(api).toHaveBeenCalledWith('/home?refill=true', { signal: expect.any(AbortSignal) })
+  await player.toggle()
+  finish({ items: [song(9)] })
+  await Promise.resolve()
+  expect(player.continuing).toBe(false)
+  expect(player.resumeContinuation).toBe(true)
+  expect(player.current?.id).toBe(1)
+  expect(post).toHaveBeenCalledTimes(1)
+})

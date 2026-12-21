@@ -1,11 +1,10 @@
 """WeChat-native control API; audio bypasses the container entirely."""
 
-import asyncio
-
 from fastapi import APIRouter, Request
 
 from music.core.errors import AppError
 from music.core.lyrics import LyricsView
+from music.core.restore import restore_with_timeout
 from music.core.wechat import require_wechat_identity
 from music.schemas.api import (
     CreateNativePlayback,
@@ -48,19 +47,9 @@ async def lyrics(playback_id: str, request: Request):
 
 @router.post("/songs/restore", response_model=RestoreView)
 async def restore(body: RestoreSong, request: Request):
-    from music.core.errors import AppError
-    from music.core.restore import restore_song
-
-    hint = body.query_hint.strip()
-    if not hint:
-        raise AppError("invalid_query", "歌曲检索提示不能为空", 400)
-    try:
-        async with asyncio.timeout(request.app.state.service.settings.full_audio_verify_timeout):
-            return await restore_song(
-                request.app.state.service, body.source, body.source_track_id, hint
-            )
-    except TimeoutError as exc:
-        raise AppError("restore_timeout", "歌曲恢复超时，请稍后重试", 504) from exc
+    return await restore_with_timeout(
+        request.app.state.service, body.source, body.source_track_id, body.query_hint
+    )
 
 
 @router.get("/identity")

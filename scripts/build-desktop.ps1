@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param()
+param([string] $OutputDirectory = 'dist')
 
 $ErrorActionPreference = 'Stop'
 
@@ -37,17 +37,18 @@ try {
     }
     Invoke-DesktopBuildTool 'npm.cmd' @('--prefix', $frontendStage, 'ci', '--no-audit', '--no-fund')
     Invoke-DesktopBuildTool 'npm.cmd' @(
-        '--prefix', $frontendStage, 'run', 'build', '--', '--outDir', $frontendOutputs, '--emptyOutDir'
+        '--prefix', $frontendStage, 'run', 'build', '--', '--mode', 'desktop',
+        '--outDir', $frontendOutputs, '--emptyOutDir'
     )
 
     $desktopPython = Join-Path $env:UV_PROJECT_ENVIRONMENT 'Scripts\python.exe'
     Invoke-DesktopBuildTool $desktopPython @(
         '-m', 'PyInstaller', '--noconfirm',
         '--workpath', (Join-Path $buildRoot 'pyinstaller'),
-        '--distpath', (Join-Path $repositoryRoot 'dist'),
+        '--distpath', $OutputDirectory,
         'packaging\music-desktop.spec'
     )
-    Get-Item -LiteralPath (Join-Path $repositoryRoot 'dist\听见音乐.exe')
+    Get-Item -LiteralPath (Join-Path $OutputDirectory '听见音乐.exe')
 }
 finally {
     $env:UV_PROJECT_ENVIRONMENT = $oldProjectEnvironment

@@ -1,6 +1,9 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { api, post, ApiError, type Playback, type Song } from '../api'
+import { api, post, ApiError, sourceNames, type Playback, type Song, type SongList } from '../api'
+import { songKey, wait } from '../desktop-songs'
+
+const continuationBackoff: Record<string, number> = { rate_limited: 60_000, service_busy: 5_000 }
 
 function requestId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') return crypto.randomUUID()
@@ -24,6 +27,10 @@ export const usePlayer = defineStore('player', () => {
   const volume = ref(0.7)
   const seekable = ref(false)
   const needsGesture = ref(false)
+  const continuing = ref(false)
+  const resumeContinuation = ref(false)
+  const started = ref<{ id: string; song: Song; sourceName: string; at: number } | null>(null)
+  const events = ref<Array<{ at: number; text: string }>>([])
   const hiddenIds = ref(new Set<number>())
   const availabilityRevision = ref(0)
   const hiddenRevisions = new Map<number, number>()
@@ -32,7 +39,43 @@ export const usePlayer = defineStore('player', () => {
   let generation = 0
   let recovering = false
   let countedSession: string | null = null
+  let desktopEnabled = false
+  let continuation: AbortController | null = null
+  let playErrorCode = ''
+  let recommendations: Song[] = []
+  let recommendationsExpire = 0
+  let prefetching = false
   const listeners: Array<[string, EventListener]> = []
+
+  function event(text: string) {
+    if (desktopEnabled) events.value = [{ at: Date.now(), text }, ...events.value].slice(0, 40)
+  }
+
+  function enableDesktop() {
+    desktopEnabled = true
+  }
+
+  function rememberRecommendations(items: Song[]) {
+    if (desktopEnabled && items.length) {
+      recommendations = items
+      recommendationsExpire = Date.now() + 90_000
+    }
+  }
+
+  async function prefetchRecommendations() {
+    if (prefetching || recommendationsExpire > Date.now()) return
+    const revision = availabilityRevision.value
+    prefetching = true
+    try {
+      const result = await api<SongList>('/home')
+      restoreVerified(result.items, revision)
+      rememberRecommendations(result.items)
+    } catch {
+      // Recommendation prefetch never alters the current playback.
+    } finally {
+      prefetching = false
+    }
+  }
 
   function listen(name: string, callback: EventListener) {
     audio?.addEventListener(name, callback)
@@ -45,6 +88,7 @@ export const usePlayer = defineStore('player', () => {
     audio.volume = volume.value
     listen('playing', () => void onPlaying())
     listen('pause', () => {
+      if (playing.value) event('暂停播放')
       playing.value = false
     })
     listen('timeupdate', () => {
@@ -57,7 +101,11 @@ export const usePlayer = defineStore('player', () => {
     })
     listen('ended', () => {
       playing.value = false
-      void next(1, true)
+      if (desktopEnabled) {
+        loading.value = false
+        event('歌曲自然结束')
+        void continueFromHome()
+      } else void next(1, true)
     })
     listen('error', () => {
       void recover()
@@ -77,6 +125,16 @@ export const usePlayer = defineStore('player', () => {
     message.value = ''
     updateMedia()
     const id = session.value.id
+    if (desktopEnabled && current.value && started.value?.id !== id) {
+      started.value = {
+        id,
+        song: current.value,
+        sourceName: session.value.play_source_name || sourceNames[current.value.source],
+        at: Date.now(),
+      }
+      event('开始播放')
+      void prefetchRecommendations()
+    }
     if (countedSession === id) return
     countedSession = id
     try {
@@ -130,7 +188,17 @@ export const usePlayer = defineStore('player', () => {
     }
   }
 
-  async function play(song: Song, songs?: Song[]) {
+  async function play(
+    song: Song,
+    songs?: Song[],
+    automatic?: AbortSignal,
+    deferClick = !!automatic,
+  ) {
+    if (automatic?.aborted) return
+    if (!automatic) {
+      cancelContinuation()
+      resumeContinuation.value = false
+    }
     const token = ++generation
     if (songs) queue.value = [...songs]
     audio?.pause()
@@ -144,11 +212,15 @@ export const usePlayer = defineStore('player', () => {
     playing.value = failed.value = needsGesture.value = false
     recovering = false
     countedSession = null
+    playErrorCode = ''
+    event('切换歌曲 · ' + song.title)
     message.value = '正在实时获取音乐链接…'
     try {
-      const result = await post<Playback>(`/songs/${song.id}/playbacks`, {
-        client_request_id: requestId(),
-      })
+      const path = (deferClick ? '/desktop' : '') + '/songs/' + song.id + '/playbacks'
+      const data = { client_request_id: requestId() }
+      const result = deferClick
+        ? await post<Playback>(path, { ...data, defer_click: true }, { signal: automatic })
+        : await post<Playback>(path, data)
       if (token !== generation || !audio) return
       session.value = result
       message.value = ''
@@ -158,6 +230,8 @@ export const usePlayer = defineStore('player', () => {
       if (token !== generation) return
       const apiError = error as Error & { code?: string; songId?: number }
       if (apiError.code === 'full_audio_unavailable' && apiError.songId) hideSong(apiError.songId)
+      playErrorCode = apiError.code || ''
+      event('播放请求未成功')
       message.value = apiError.message
       loading.value = false
       failed.value = true
@@ -171,6 +245,7 @@ export const usePlayer = defineStore('player', () => {
     const resumeAt = position.value
     recovering = true
     loading.value = true
+    event('检查播放链接')
     message.value = '正在检查并刷新播放链接…'
     try {
       const mediaCode = audio.error?.code
@@ -215,6 +290,8 @@ export const usePlayer = defineStore('player', () => {
       if (token !== generation) return
       const apiError = error as Error & { code?: string; songId?: number }
       if (apiError.code === 'full_audio_unavailable' && apiError.songId) hideSong(apiError.songId)
+      playErrorCode = apiError.code || ''
+      event('音频恢复失败')
       message.value = apiError.message
       loading.value = playing.value = false
       failed.value = true
@@ -223,14 +300,115 @@ export const usePlayer = defineStore('player', () => {
     }
   }
 
+  function cancelContinuation() {
+    continuation?.abort()
+    continuation = null
+    continuing.value = false
+  }
+
+  function pause() {
+    if (continuing.value) {
+      cancelContinuation()
+      generation++
+      session.value = null
+      audio?.removeAttribute('src')
+      audio?.load()
+      loading.value = playing.value = false
+      resumeContinuation.value = true
+      message.value = '已暂停自动续播，点击播放可继续'
+      event('暂停自动续播')
+    }
+    audio?.pause()
+  }
+
+  async function continueFromHome() {
+    if (continuation || !audio) return
+    const controller = new AbortController()
+    const { signal } = controller
+    continuation = controller
+    continuing.value = loading.value = true
+    resumeContinuation.value = true
+    const last = current.value ? songKey(current.value) : ''
+    const rejected = new Map<string, number>()
+    try {
+      while (!signal.aborted) {
+        message.value = '正在获取下一首推荐'
+        const usable = (items: Song[]) =>
+          items.filter(
+            (song) =>
+              !hiddenIds.value.has(song.id) && (rejected.get(songKey(song)) || 0) <= Date.now(),
+          )
+        let items = recommendationsExpire > Date.now() ? usable(recommendations) : []
+        if (!items.length) {
+          const revision = availabilityRevision.value
+          let result: SongList
+          try {
+            result = await api<SongList>('/home?refill=true', { signal })
+          } catch (error) {
+            const code = error instanceof ApiError ? error.code : ''
+            const delay = continuationBackoff[code]
+            if (!delay) throw error
+            message.value = '服务繁忙，稍后继续获取推荐'
+            await wait(delay, signal)
+            continue
+          }
+          signal.throwIfAborted()
+          if (result.collection_failed) throw new Error(result.message || '推荐采集连接失败')
+          restoreVerified(result.items, revision)
+          rememberRecommendations(result.items)
+          items = usable(result.items)
+          if (!items.length) {
+            message.value = '正在验证推荐歌曲，可暂停等待'
+            await wait(Math.min(60, Math.max(3, result.retry_after || 3)) * 1000, signal)
+            continue
+          }
+        }
+        const alternatives = items.filter((song) => songKey(song) !== last)
+        const pool = alternatives.length ? alternatives : items
+        const song = pool[Math.floor(Math.random() * pool.length)]!
+        await play(song, items, signal)
+        signal.throwIfAborted()
+        if (!failed.value) {
+          resumeContinuation.value = false
+          return
+        }
+        if (['network_error', 'upstream_network', 'upstream_timeout'].includes(playErrorCode))
+          throw new Error(message.value)
+        rejected.set(songKey(song), Date.now() + 60_000)
+        if (rejected.size > 200) rejected.delete(rejected.keys().next().value!)
+        loading.value = true
+        await wait(continuationBackoff[playErrorCode] || 750, signal)
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        message.value = (error as Error).message + '，点击播放重试'
+        event('自动续播暂时停止')
+      }
+    } finally {
+      if (continuation === controller) {
+        cancelContinuation()
+        loading.value = false
+      }
+    }
+  }
+
   async function toggle() {
-    if (!audio || !current.value) return
+    if (!audio) return
+    if (continuing.value) {
+      pause()
+      return
+    }
+    if (resumeContinuation.value) {
+      await continueFromHome()
+      return
+    }
+    if (!current.value) return
     if (failed.value || !session.value) {
       await play(current.value)
       return
     }
     if (playing.value) {
-      audio.pause()
+      pause()
       return
     }
     message.value = ''
@@ -243,17 +421,19 @@ export const usePlayer = defineStore('player', () => {
     const target = index + direction
     if (automatic && target >= queue.value.length) return
     const song = queue.value[(target + queue.value.length) % queue.value.length]
-    if (song) await play(song)
+    if (song && (!desktopEnabled || song.id !== current.value.id)) await play(song)
   }
 
   function seek(value: number) {
-    if (audio && seekable.value) audio.currentTime = value
+    if (audio && seekable.value && Number.isFinite(value))
+      audio.currentTime = Math.max(0, Math.min(duration.value || value, value))
   }
   function setVolume(value: number) {
     volume.value = value
     if (audio) audio.volume = value
   }
   function detach() {
+    cancelContinuation()
     generation++
     audio?.pause()
     for (const [name, callback] of listeners) audio?.removeEventListener(name, callback)
@@ -274,13 +454,20 @@ export const usePlayer = defineStore('player', () => {
     volume,
     seekable,
     needsGesture,
+    continuing,
+    resumeContinuation,
+    started,
+    events,
     kind,
     hiddenIds,
     availabilityRevision,
     restoreVerified,
+    rememberRecommendations,
+    enableDesktop,
     attach,
     play,
     toggle,
+    pause,
     next,
     seek,
     setVolume,

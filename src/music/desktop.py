@@ -20,6 +20,7 @@ from sqlalchemy.engine import URL
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
+from music.api.desktop import router as desktop_router
 from music.application import create_app, migrate
 from music.core.config import ROOT, Settings
 
@@ -46,6 +47,7 @@ def create_desktop_app(db_path: Path, frontend_dist: Path) -> FastAPI:
     web_assets = StaticFiles(directory=settings.frontend_dist, html=True)
     migrate(settings.database_url, use_environment=False)
     app = create_app(settings=settings)
+    app.include_router(desktop_router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[LOOPBACK])
     app.mount("/", web_assets, name="desktop")
     return app

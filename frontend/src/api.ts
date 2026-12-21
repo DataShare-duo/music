@@ -1,4 +1,4 @@
-export type Source = 'soda' | 'netease' | 'kuwo'
+export type Source = 'soda' | 'netease' | 'kuwo' | 'qq' | 'kugou'
 export interface Song {
   id: number
   source: Source
@@ -30,6 +30,15 @@ export interface SongList {
   verification_available?: number
   verification_unavailable?: number
   verification_errors?: number
+  collection_failed?: boolean
+  retry_after?: number
+  search_sources?: Array<{
+    source: Source
+    status: 'pending' | 'ok' | 'error'
+    count: number
+    stale: boolean
+    message?: string | null
+  }>
 }
 export interface Playback {
   id: string
@@ -54,6 +63,8 @@ export interface ProviderSource {
 }
 export const sourceNames: Record<Source, string> = {
   soda: '汽水音乐',
+  qq: 'QQ音乐',
+  kugou: '酷狗音乐',
   netease: '网易云音乐',
   kuwo: '酷我音乐',
 }
@@ -90,8 +101,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     )
   return payload as T
 }
-export const post = <T>(path: string, data: object = {}) =>
-  api<T>(path, { method: 'POST', body: JSON.stringify(data) })
+export const post = <T>(path: string, data: object = {}, options: RequestInit = {}) =>
+  api<T>(path, { ...options, method: 'POST', body: JSON.stringify(data) })
 export function time(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
   const s = Math.floor(seconds)

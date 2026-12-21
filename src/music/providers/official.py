@@ -12,7 +12,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from functools import partial
+from functools import cache, partial
 from html import unescape
 from types import SimpleNamespace
 from typing import Literal
@@ -31,6 +31,13 @@ SOURCE_NAMES = {
     "kuwo": "酷我音乐",
 }
 UPSTREAM_COMMIT = "dca2f0967e46a8faf8d279737535471102d74ca3"
+
+
+@cache
+def _musicdl_sources():
+    # musicdl imports all providers in this package's initializer. Import the
+    # parent first so concurrent cold requests do not each hold a child lock.
+    return importlib.import_module("musicdl.modules.sources")
 
 
 @dataclass
@@ -82,9 +89,8 @@ class OfficialProvider:
         self.source, self.timeout = source, timeout
 
     def _client_class(self):
-        module = importlib.import_module(f"musicdl.modules.sources.{self.source}")
         return getattr(
-            module,
+            _musicdl_sources(),
             {
                 "soda": "SodaMusicClient",
                 "qq": "QQMusicClient",
@@ -338,6 +344,8 @@ class OfficialProvider:
     def resolve_audio(self, track_id: str) -> ResolvedAudio:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", track_id):
             raise AppError("invalid_track_id", "平台歌曲 ID 无效", 400)
+        if self.source in {"qq", "netease", "kuwo"}:
+            _musicdl_sources()
         with self._session() as session:
             if self.source == "soda":
                 # Calling this isolated parser never enters the third-party/full-track paths

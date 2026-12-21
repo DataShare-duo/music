@@ -9,6 +9,17 @@ from music.core.errors import AppError
 from music.db.models import Song, now
 
 
+async def restore_with_timeout(service, source, track_id, query_hint):
+    hint = query_hint.strip()
+    if not hint:
+        raise AppError("invalid_query", "歌曲检索提示不能为空", 400)
+    try:
+        async with asyncio.timeout(service.settings.full_audio_verify_timeout):
+            return await restore_song(service, source, track_id, hint)
+    except TimeoutError as exc:
+        raise AppError("restore_timeout", "歌曲恢复超时，请稍后重试", 504) from exc
+
+
 async def restore_song(service, source, track_id, hint):
     if source not in service.providers.providers:
         raise AppError("invalid_source", "不支持的音乐来源", 400)

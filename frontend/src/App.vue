@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Search,
   Compass,
@@ -14,6 +14,8 @@ import {
   X,
   Waves,
   Check,
+  Link2,
+  UserRound,
 } from 'lucide-vue-next'
 import {
   api,
@@ -25,10 +27,20 @@ import {
   type Source,
 } from './api'
 import { usePlayer } from './stores/player'
+import { usePersonal } from './stores/personal'
 import Cover from './components/Cover.vue'
 import PlayerBar from './components/PlayerBar.vue'
+import DesktopDiagnostics from './components/DesktopDiagnostics.vue'
+import DesktopLibrary from './components/DesktopLibrary.vue'
+import DesktopPlayer from './components/DesktopPlayer.vue'
+import DesktopShare from './components/DesktopShare.vue'
+import { useDesktopMediaSession } from './media-session'
+
+const props = defineProps<{ desktop?: boolean }>()
+const personal = usePersonal()
+const webSources = ['soda', 'netease', 'kuwo'] as const
 const player = usePlayer(),
-  mode = ref<'home' | 'search'>('home'),
+  mode = ref<'home' | 'search' | 'mine' | 'diagnostics'>('home'),
   query = ref(''),
   searched = ref(''),
   source = ref<Source>('soda'),
@@ -38,11 +50,24 @@ const player = usePlayer(),
   error = ref(''),
   page = ref(1),
   aboutOpen = ref(false),
+  playerOpen = ref(false),
+  sharing = ref<{ song: Song | null }>(),
   items = computed(() =>
     (result.value?.items || []).filter((song) => !player.hiddenIds.has(song.id)),
   ),
   featured = computed(() => items.value.slice(0, 4)),
   isCurrent = (s: Song) => player.current?.id === s.id
+if (props.desktop) {
+  player.enableDesktop()
+  useDesktopMediaSession(player)
+  watch(
+    () => player.started,
+    (started) => {
+      if (started) void personal.recordRecent(started.song, started.sourceName, started.at)
+    },
+  )
+}
+const browsing = computed(() => mode.value === 'home' || mode.value === 'search')
 const searchInput = ref<HTMLInputElement>()
 function focusSearch() {
   searchInput.value?.focus()
@@ -67,7 +92,32 @@ const moods = ['华语流行', '抖音热歌', '民谣', '治愈', '轻音乐', 
 let timer: ReturnType<typeof setTimeout> | undefined,
   controller: AbortController | undefined,
   version = 0
+function cancelLoad() {
+  ++version
+  clearTimeout(timer)
+  controller?.abort()
+  loading.value = false
+}
+
+function openAuxiliary(target: 'mine' | 'diagnostics') {
+  cancelLoad()
+  playerOpen.value = false
+  aboutOpen.value = false
+  mode.value = target
+  window.scrollTo({ top: 0 })
+}
+
+function clearSearchHistory() {
+  if (window.confirm('确定清空搜索历史？')) void personal.clearHistory('search')
+}
+
+function openSharedPlayer() {
+  sharing.value = undefined
+  playerOpen.value = true
+}
+
 async function load(poll = false) {
+  if (!browsing.value || (props.desktop && document.hidden)) return
   if (mode.value === 'search' && !searched.value.trim()) return
   const token = ++version
   const availabilityRevision = player.availabilityRevision
@@ -81,11 +131,12 @@ async function load(poll = false) {
       ? poll && result.value?.items.length
         ? `/home?ids=${result.value.items.map((song) => song.id).join(',')}`
         : '/home'
-      : `/search?q=${encodeURIComponent(searched.value)}&source=${source.value}&page=${page.value}`
+      : `/search?q=${encodeURIComponent(searched.value)}${props.desktop ? '' : '&source=' + source.value}&page=${page.value}`
   try {
     const data = await api<SongList>(path, { signal: controller.signal })
     if (token !== version) return
     player.restoreVerified(data.items, availabilityRevision)
+    if (mode.value === 'home') player.rememberRecommendations(data.items)
     result.value = data
   } catch (e) {
     if (token !== version || (e as Error).name === 'AbortError') return
@@ -93,7 +144,8 @@ async function load(poll = false) {
   } finally {
     if (token === version) {
       loading.value = false
-      timer = setTimeout(() => void load(true), result.value?.refreshing ? 3000 : 60000)
+      if (!props.desktop || !document.hidden)
+        timer = setTimeout(() => void load(true), result.value?.refreshing ? 3000 : 60000)
     }
   }
 }
@@ -103,6 +155,7 @@ function search(q = query.value) {
   mode.value = 'search'
   page.value = 1
   result.value = null
+  if (props.desktop) void personal.recordSearch(searched.value)
   void load()
 }
 function home() {
@@ -144,14 +197,17 @@ function shuffle() {
 }
 const refreshWhenVisible = () => {
   if (!document.hidden) void load(true)
+  else if (props.desktop) cancelLoad()
 }
 onMounted(() => {
   window.addEventListener('focus', refreshWhenVisible)
   document.addEventListener('visibilitychange', refreshWhenVisible)
   void load()
-  void api<ProviderSource[]>('/sources')
-    .then((v) => (sources.value = v))
-    .catch(() => {})
+  if (props.desktop) void personal.load()
+  else
+    void api<ProviderSource[]>('/sources')
+      .then((v) => (sources.value = v))
+      .catch(() => {})
 })
 onUnmounted(() => {
   ++version
@@ -172,13 +228,19 @@ onUnmounted(() => {
       ><button :class="{ active: mode === 'search' }" @click="openSearch">
         <Search :size="19" />搜索歌曲
       </button>
+      <button v-if="desktop" @click="sharing = { song: null }"><Link2 :size="19" />打开分享</button>
       <div class="side-note">
         <Music2 :size="29" /><b>音乐，不止一种心情</b>
         <p>在熟悉的旋律里<br />找到属于自己的片刻</p>
         <small>JUST PRESS PLAY</small>
       </div>
-      <button class="side-foot" @click="aboutOpen = true">
-        <i />个人音乐空间<ArrowUpRight :size="14" />
+      <button
+        class="side-foot"
+        :class="{ active: mode === 'mine' }"
+        @click="desktop ? openAuxiliary('mine') : (aboutOpen = true)"
+      >
+        <img v-if="desktop && personal.avatar" class="side-avatar" :src="personal.avatar" alt="" />
+        <i v-else />{{ desktop ? '我的音乐空间' : '个人音乐空间' }}<ArrowUpRight :size="14" />
       </button>
     </aside>
     <div class="workspace">
@@ -190,12 +252,33 @@ onUnmounted(() => {
           <button :class="{ active: mode === 'search' }" @click="openSearch">
             <Search :size="17" />搜索歌曲
           </button>
+          <button
+            v-if="desktop"
+            :class="{ active: mode === 'mine' }"
+            @click="openAuxiliary('mine')"
+          >
+            <UserRound :size="17" />我的
+          </button>
+          <button v-if="desktop" @click="sharing = { song: null }">
+            <Link2 :size="17" />打开分享
+          </button>
         </nav>
+        <DesktopLibrary
+          v-if="mode === 'mine'"
+          @expand="playerOpen = true"
+          @about="aboutOpen = true"
+          @diagnostics="openAuxiliary('diagnostics')"
+        />
+        <DesktopDiagnostics v-if="mode === 'diagnostics'" @back="openAuxiliary('mine')" />
         <section v-if="mode === 'home'" class="hero">
           <div>
             <small>● EVERYDAY, A NEW SOUND</small>
             <h1>把生活，<br />调到喜欢的频率<span>。</span></h1>
-            <p>不必急着出发，先让一首歌陪着你<br />从汽水音乐出发，遇见今天的好心情</p>
+            <p>
+              不必急着出发，先让一首歌陪着你<br />{{
+                desktop ? '从多种音源出发，遇见今天的好心情' : '从汽水音乐出发，遇见今天的好心情'
+              }}
+            </p>
             <button class="primary" :disabled="!items.length" @click="shuffle">
               <Play :size="15" fill="currentColor" />随心听一首<ArrowUpRight :size="15" />
             </button>
@@ -204,6 +287,13 @@ onUnmounted(() => {
             <div><Waves :size="28" /><b>听 见</b><small>33⅓ RPM · SIDE A</small></div>
           </div>
         </section>
+        <button
+          v-if="desktop && mode === 'home'"
+          class="outline desktop-search-entry"
+          @click="openSearch"
+        >
+          <Search :size="17" />按歌名或歌手搜索
+        </button>
         <div v-if="mode === 'home'" class="heading">
           <div>
             <small>PICK YOUR MOOD</small>
@@ -231,7 +321,7 @@ onUnmounted(() => {
             ><small>{{ song.artist }}</small>
           </button>
         </section>
-        <section class="songs">
+        <section v-if="browsing" class="songs">
           <div class="heading">
             <div>
               <small>{{
@@ -251,7 +341,9 @@ onUnmounted(() => {
                 {{
                   mode === 'home'
                     ? '热门关键词推荐 · 仅展示已验证完整版'
-                    : '选择音乐来源，找到你想听的版本'
+                    : desktop
+                      ? '统一检索五个音源 · 仅展示已验证完整版'
+                      : '选择音乐来源，找到你想听的版本'
                 }}
               </p>
             </div>
@@ -270,18 +362,70 @@ onUnmounted(() => {
             />
             <button type="submit" :disabled="!query.trim()">搜索</button>
           </form>
-          <div v-if="mode === 'search'" class="toolbar">
+          <div v-if="mode === 'search' && !desktop" class="toolbar">
             <div class="sources" aria-label="搜索音乐来源">
               <button
-                v-for="(name, key) in sourceNames"
+                v-for="key in webSources"
                 :key="key"
                 :class="{ selected: source === key }"
                 :disabled="sources.find((item) => item.id === key)?.enabled === false"
                 @click="selectSource(key)"
               >
-                {{ name }}
+                {{ sourceNames[key] }}
               </button>
             </div>
+          </div>
+          <section v-if="desktop && mode === 'search' && !searched" class="desktop-search-hints">
+            <div v-if="personal.profile?.search.items.length">
+              <div class="search-history-header">
+                <h3>搜索历史</h3>
+                <button class="outline" @click="clearSearchHistory">清空历史</button>
+              </div>
+              <div class="history-items">
+                <div
+                  v-for="entry in personal.profile.search.items"
+                  :key="entry.key"
+                  class="history-item"
+                >
+                  <button @click="search(entry.query)">{{ entry.query }}</button>
+                  <button
+                    :aria-label="'删除搜索 ' + entry.query"
+                    @click="personal.removeHistory('search', entry.key)"
+                  >
+                    <X :size="14" />
+                  </button>
+                </div>
+              </div>
+            </div>
+            <h3>从这里开始听</h3>
+            <div class="moods">
+              <button v-for="m in moods" :key="m" @click="search(m)">
+                {{ m }}<ArrowUpRight :size="13" />
+              </button>
+            </div>
+          </section>
+          <p
+            v-if="desktop && mode === 'search' && personal.error"
+            class="notice error"
+            role="alert"
+          >
+            {{ personal.error }}
+          </p>
+          <div
+            v-if="
+              desktop &&
+              mode === 'search' &&
+              result?.search_sources?.some((item) => item.status === 'error')
+            "
+            class="source-errors"
+            role="status"
+          >
+            <span
+              v-for="item in result.search_sources.filter((row) => row.status === 'error')"
+              :key="item.source"
+            >
+              {{ sourceNames[item.source] }}{{ item.stale ? '暂时使用缓存' : '暂时未返回结果' }}
+            </span>
           </div>
           <div v-if="error" class="notice error" role="alert">
             <AlertCircle :size="16" />{{ error }}<button @click="() => load()">重试</button>
@@ -340,7 +484,7 @@ onUnmounted(() => {
               </button>
             </div>
           </div>
-          <div v-else-if="!loading" class="empty">
+          <div v-else-if="!loading && !(desktop && mode === 'search' && !searched)" class="empty">
             <div>
               <Search v-if="mode === 'search' && !searched" :size="28" /><Music2
                 v-else
@@ -385,7 +529,19 @@ onUnmounted(() => {
         </div>
       </main>
     </div>
-    <PlayerBar />
+    <PlayerBar v-show="!playerOpen" :desktop="desktop" @expand="playerOpen = true" />
+    <DesktopPlayer
+      v-if="desktop && playerOpen"
+      @close="playerOpen = false"
+      @personal="openAuxiliary('mine')"
+      @share="sharing = { song: player.current }"
+    />
+    <DesktopShare
+      v-if="sharing"
+      :song="sharing.song"
+      @close="sharing = undefined"
+      @played="openSharedPlayer"
+    />
     <div v-if="aboutOpen" class="modal" @click.self="aboutOpen = false">
       <section role="dialog" aria-modal="true" aria-label="关于听见">
         <button aria-label="关闭说明" @click="aboutOpen = false" class="close"><X /></button
@@ -396,8 +552,71 @@ onUnmounted(() => {
         <p>
           推荐来自热门关键词检索，不是官方热榜，仅展示通过完整版验证的歌曲，不可用歌曲暂时隐藏并定期复检，不绕过会员或访问权限
         </p>
+        <button v-if="desktop" class="outline" @click="openAuxiliary('diagnostics')">
+          服务检查与播放事件
+        </button>
         <button class="primary" @click="aboutOpen = false">知道了<Check :size="15" /></button>
       </section>
     </div>
   </div>
 </template>
+<style scoped>
+.side-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.desktop-search-entry {
+  margin: 12px 0 4px;
+}
+.desktop-search-hints {
+  margin-block: 16px;
+}
+.desktop-search-hints h3 {
+  margin: 12px 0 8px;
+  font-size: 15px;
+}
+.search-history-header,
+.history-items,
+.source-errors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.search-history-header {
+  justify-content: space-between;
+}
+.history-item {
+  display: inline-flex;
+  min-width: 0;
+  gap: 3px;
+  align-items: center;
+  border-radius: 9px;
+  background: #e7f0e9;
+}
+.history-item button {
+  border: 0;
+  background: none;
+  color: #245342;
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 9px;
+}
+.history-item button:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+.source-errors {
+  color: #7c5341;
+  font-size: 13px;
+  padding-block: 8px;
+}
+@media (max-width: 700px) {
+  .mobile-nav {
+    flex-wrap: wrap;
+  }
+}
+</style>
