@@ -26,7 +26,8 @@ async function submit(resend = false) {
   error.value = ''
   try {
     if (pending.value && !resend) {
-      await personal.signIn('verify', { ...pending.value, code: code.value })
+      const { email, registration_id } = pending.value
+      await personal.signIn('verify', { email, registration_id, code: code.value })
       pending.value = undefined
     } else if (mode.value === 'register') {
       pending.value = await personal.sendCode(email.value, password.value)
@@ -138,7 +139,7 @@ async function submit(resend = false) {
             type="button"
             class="outline"
             :disabled="busy"
-              @click="cancelRegistration"
+            @click="cancelRegistration"
           >
             返回登录
           </button>
