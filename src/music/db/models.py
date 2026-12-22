@@ -2,6 +2,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Float,
     ForeignKey,
@@ -40,6 +41,39 @@ class Base(DeclarativeBase):
         else:
             cls.__table_args__ = {**options, **args}
         super().__init_subclass__(**kwargs)
+
+
+class MobileAccount(Base):
+    __tablename__ = "mobile_accounts"
+    user_key: Mapped[str] = mapped_column(
+        ForeignKey("users.user_key", ondelete="CASCADE"), primary_key=True
+    )
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(161))
+    recovery_hash: Mapped[str] = mapped_column(String(64))
+
+
+class MobileSession(Base):
+    __tablename__ = "mobile_sessions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_key: Mapped[str] = mapped_column(
+        ForeignKey("mobile_accounts.user_key", ondelete="CASCADE"), index=True
+    )
+    access_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    access_until: Mapped[int] = mapped_column(BigInteger)
+    refresh_until: Mapped[int] = mapped_column(BigInteger)
+
+
+class MobileRegistration(Base):
+    __tablename__ = "mobile_registrations"
+    email: Mapped[str] = mapped_column(String(254), primary_key=True)
+    registration_id: Mapped[str] = mapped_column(String(32))
+    password_hash: Mapped[str] = mapped_column(String(161))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    sent_at: Mapped[int] = mapped_column(BigInteger)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Song(BeijingTimeMixin, Base):

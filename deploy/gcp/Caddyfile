@@ -1,0 +1,24 @@
+{$MUSIC_DOMAIN} {
+	tls {
+		issuer acme {
+			dir https://dv.acme-v02.api.pki.goog/directory
+			email {$MUSIC_CA_EMAIL}
+			eab {$MUSIC_CA_KID} {$MUSIC_CA_HMAC}
+		}
+	}
+	encode zstd gzip
+	header {
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+	}
+	@server path /api/* /song /.well-known/assetlinks.json
+	handle @server {
+		reverse_proxy api:80
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

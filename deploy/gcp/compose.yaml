@@ -1,0 +1,106 @@
+name: music-share
+services:
+  mysql:
+    image: public.ecr.aws/docker/library/mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: music
+      MYSQL_ROOT_PASSWORD: $MYSQL_ROOT_PASSWORD
+      MUSIC_DB_PASSWORD: $MUSIC_DB_PASSWORD
+      MUSIC_MIGRATE_PASSWORD: $MUSIC_MIGRATE_PASSWORD
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql-init.sh:/docker-entrypoint-initdb.d/10-accounts.sh:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--protocol=tcp", "--host=127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+    networks: [database]
+
+  api:
+    image: music-share-api:$MUSIC_IMAGE_TAG
+    build:
+      context: ../..
+    restart: unless-stopped
+    environment:
+      MUSIC_MOBILE_PUBLIC: "true"
+      MUSIC_DATABASE_URL: mysql+asyncmy://music:$MUSIC_DB_PASSWORD@mysql:3306/music?charset=utf8mb4
+      MUSIC_ANDROID_CERT_SHA256: $MUSIC_ANDROID_CERT_SHA256
+      MUSIC_MAIL_CODE_SECRET: $MUSIC_MAIL_CODE_SECRET
+      MUSIC_SMTP_HOST: ${MUSIC_SMTP_HOST:-}
+      MUSIC_SMTP_PORT: ${MUSIC_SMTP_PORT:-587}
+      MUSIC_SMTP_SECURITY: ${MUSIC_SMTP_SECURITY:-starttls}
+      MUSIC_SMTP_FROM: ${MUSIC_SMTP_FROM:-}
+      MUSIC_SMTP_USER: ${MUSIC_SMTP_USER:-}
+      MUSIC_SMTP_PASSWORD: ${MUSIC_SMTP_PASSWORD:-}
+      MUSIC_AUTO_MIGRATE: "false"
+      MUSIC_CATALOG_TARGET: "100"
+      MUSIC_SEARCH_TASK_LIMIT: "2"
+      MUSIC_VERIFICATION_QUEUE_SIZE: "50"
+      MUSIC_PROVIDER_CONCURRENCY: "2"
+      MUSIC_FULL_AUDIO_VERIFY_CONCURRENCY: "1"
+    command:
+      - /app/.venv/bin/uvicorn
+      - music.app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "80"
+      - --workers
+      - "1"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - 172.28.61.2
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks: [gateway, database]
+
+  migrate:
+    image: music-share-api:$MUSIC_IMAGE_TAG
+    profiles: [migration]
+    environment:
+      MUSIC_MIGRATION_DATABASE_URL: mysql+asyncmy://music_migrate:$MUSIC_MIGRATE_PASSWORD@mysql:3306/music?charset=utf8mb4
+    command: ["/app/.venv/bin/alembic", "upgrade", "head"]
+    healthcheck:
+      disable: true
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks: [database]
+
+  caddy:
+    image: music-share-web:$MUSIC_IMAGE_TAG
+    build:
+      context: ../..
+      dockerfile: deploy/gcp/Web.Dockerfile
+    restart: unless-stopped
+    environment:
+      MUSIC_DOMAIN: $MUSIC_DOMAIN
+      MUSIC_CA_EMAIL: ${MUSIC_CA_EMAIL:-}
+      MUSIC_CA_KID: $MUSIC_CA_KID
+      MUSIC_CA_HMAC: $MUSIC_CA_HMAC
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./$MUSIC_CADDY_CONFIG:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      gateway:
+        ipv4_address: 172.28.61.2
+
+networks:
+  database:
+    internal: true
+  gateway:
+    ipam:
+      config:
+        - subnet: 172.28.61.0/24
+
+volumes:
+  mysql_data:
+  caddy_data:
+  caddy_config:

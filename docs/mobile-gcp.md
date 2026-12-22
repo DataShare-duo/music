@@ -1,0 +1,70 @@
+# 听见音乐移动端和 Google Cloud
+
+Web、Android 和鸿蒙均可直接搜索和播放，登录后使用同一个邮箱账号同步头像、收藏、喜欢、最近播放及搜索历史
+
+## 构建与安装
+
+| 客户端 | 构建环境 | 产物 |
+| --- | --- | --- |
+| Web | Node.js 22，使用仓库中的 npm 锁文件 | Google Cloud Compose 中的 Web 镜像 |
+| Android | JDK 17、Android SDK API 36、仓库中的 Gradle Wrapper | Android 8.0 及以上的签名测试 APK |
+| 鸿蒙 | DevEco Studio 6、HarmonyOS SDK API 20、华为测试签名 | 鸿蒙 5.0 及以上的设备测试 HAP |
+
+Windows 上请从纯 ASCII 路径构建 Android，例如将 `android` 复制到 `C:\work\tingjian-android`，并把 `ANDROID_HOME` 指向纯 ASCII 路径下的 SDK
+
+```powershell
+cd android
+.\gradlew.bat :app:assembleDebug
+```
+
+APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。保管好本次使用的签名密钥，同包名的升级安装要求签名一致。两端默认连接 `music-share.bot.cd`，Android 调试构建可以通过 `-PmusicOrigin=https://域名` 切换 API
+
+在 DevEco Studio 打开 `harmony`，登录华为开发者账号，连接测试设备，并在 Signing Configs 里生成对应设备的调试签名和 Provision。执行 Build Hap(s) 或通过 IDE Run 安装。保管好签名配置、证书和密码，签名字段只能保存在本机
+
+## Google Cloud
+
+- 项目 `project-49226b3b-db45-43a2-a22`，实例 `music-share`，区域 `asia-southeast1-b`，使用 Ubuntu 24.04、`e2-medium` 和 30 GB 持久盘
+- `music-share.bot.cd` 的 DNS A 记录指向实例的固定 IPv4，Web 入口为 `https://music-share.bot.cd/`，健康检查为 `GET /api/health`
+- SSH 通过 Google Cloud IAP，VPC 防火墙仅向公网开放 TCP 80 和 443，MySQL 走 Compose 内网
+- 用户、音源与曲库记录存储在实例的 MySQL 容器卷。FastAPI 使用单实例、单 worker 运行，推荐关键词来自根目录的 `.env.example`
+- Caddy 使用 Google Public CA，注册 ACME 账号的 EAB 凭据保存在服务器 `.env`，证书和 ACME 账号保存在 `caddy_data` 卷
+
+首次部署在服务器源码目录执行以下命令，`init-env.py` 仅在 `.env` 尚未创建时初始化随机密码
+
+```sh
+cd /opt/music-share/deploy/gcp
+sudo python3 init-env.py
+sudo docker compose build api caddy
+sudo docker compose up -d --wait mysql
+sudo docker compose --profile migration run --rm migrate
+sudo docker compose up -d --wait api caddy
+sudo docker compose ps
+```
+
+设置 `.env` 中的 `MUSIC_CA_KID`、`MUSIC_CA_HMAC`、`MUSIC_CA_EMAIL` 和 `MUSIC_CADDY_CONFIG=Caddyfile` 后重建 Caddy 容器，DNS 生效后即可申请 HTTPS 证书。待签发期间可使用 `Caddyfile.bootstrap` 检查健康状态
+
+MySQL 运行账号只有 `SELECT`、`INSERT`、`UPDATE` 和 `DELETE` 权限，迁移账号供一次性的 `migrate` 容器使用。应用更新前备份数据库，迁移完成后检查健康状态及主要页面
+
+## 邮箱验证
+
+注册提交邮箱和密码后向该邮箱发送六位验证码，有效期 10 分钟。发送间隔至少 60 秒，最多可验证五次，验证成功后创建个人空间并显示恢复码。登录和重置密码均使用已验证邮箱
+
+在服务器目录 `/opt/music-share/deploy/gcp/.env` 中配置发信服务，587 端口通常选择 `starttls`，465 端口选择 `ssl`
+
+```dotenv
+MUSIC_SMTP_HOST=smtp.example.com
+MUSIC_SMTP_PORT=587
+MUSIC_SMTP_SECURITY=starttls
+MUSIC_SMTP_FROM=music@example.com
+MUSIC_SMTP_USER=music@example.com
+MUSIC_SMTP_PASSWORD=填写发信授权码
+```
+
+发件地址须由 SMTP 服务商授权。应用初始化生成的 `MUSIC_MAIL_CODE_SECRET` 用于校验验证码。配置后执行 `sudo docker compose up -d --force-recreate api`，再用测试邮箱完成收信、验证和登录。访客搜索及播放独立于注册邮件服务
+
+## 验收
+
+- 运行 `uv run pytest -q`、`npm --prefix miniprogram test`、`npm --prefix frontend test` 及 `npm --prefix frontend run build -- --mode public`
+- 检查 TLS、`/api/health`、五音源搜索、直连音频会话、`/song` 的分享预览和匿名 Web 播放
+- 使用已连接的 Android 与鸿蒙真机验证系统媒体控制、锁屏跨曲、上下划和同步歌词，并用同一个已验证邮箱在两个设备上检查收藏和历史同步
+- Android 域名关联需要从包签名提取 SHA-256 指纹，将冒号分隔的指纹设置为 `MUSIC_ANDROID_CERT_SHA256`。鸿蒙可通过分享预览页的「在听见 App 打开」进入单曲落地页

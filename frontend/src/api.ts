@@ -81,6 +81,8 @@ export class ApiError extends Error {
 }
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response
+  if (import.meta.env.MODE === 'public' && path.startsWith('/desktop/'))
+    path = '/web/' + path.slice('/desktop/'.length)
   try {
     response = await fetch(`/api${path}`, {
       ...options,

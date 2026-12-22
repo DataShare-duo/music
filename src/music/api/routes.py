@@ -6,9 +6,10 @@ from music.providers.official import SOURCE_NAMES
 from music.schemas.api import CreatePlayback, PlaybackView, RefreshPlayback, SongList
 
 router = APIRouter(prefix="/api")
+catalog_router = APIRouter()
 
 
-@router.get("/sources")
+@catalog_router.get("/sources")
 async def sources(request: Request):
     return [
         {
@@ -22,7 +23,7 @@ async def sources(request: Request):
     ]
 
 
-@router.get("/home", response_model=SongList)
+@catalog_router.get("/home", response_model=SongList)
 async def home(
     request: Request, ids: str | None = Query(default=None, max_length=1200), refill: bool = False
 ):
@@ -39,7 +40,7 @@ async def home(
     return await request.app.state.service.home(selected, refill=refill)
 
 
-@router.get("/search", response_model=SongList)
+@catalog_router.get("/search", response_model=SongList)
 async def search(
     request: Request,
     q: str = Query(min_length=1, max_length=100),
@@ -90,3 +91,6 @@ async def health(request: Request):
     async with request.app.state.db.sessions() as db:
         await db.execute(text("SELECT 1"))
     return {"status": "ok", "database": "ok"}
+
+
+router.include_router(catalog_router)

@@ -6,10 +6,16 @@ authors = [{ name = "DataShare" }]
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-  "fastapi>=0.115,<1", "uvicorn>=0.34,<1", "sqlalchemy[asyncio]>=2.0,<3",
-  "alembic>=1.15,<2", "httpx>=0.28,<1", "asyncmy>=0.2,<1",
-  "pydantic-settings>=2.8,<3", "mutagen>=1.47,<2",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.34,<1",
+  "sqlalchemy[asyncio]>=2.0,<3",
+  "alembic>=1.15,<2",
+  "httpx>=0.28,<1",
+  "asyncmy>=0.2,<1",
+  "pydantic-settings>=2.8,<3",
+  "mutagen>=1.47,<2",
   "musicdl @ git+https://github.com/CharlesPikachu/musicdl.git@dca2f0967e46a8faf8d279737535471102d74ca3",
+  "email-validator>=2,<3",
 ]
 
 [dependency-groups]

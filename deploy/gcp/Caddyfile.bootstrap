@@ -1,0 +1,10 @@
+:80 {
+	@account path /api/mobile/v1/auth/* /api/mobile/v1/personal
+	respond @account 403
+	handle /api/health {
+		reverse_proxy api:80
+	}
+	handle {
+		respond 404
+	}
+}

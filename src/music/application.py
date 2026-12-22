@@ -8,9 +8,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from starlette.exceptions import HTTPException
 
 from music import __author__
+from music.api.desktop import browser_playback
+from music.api.mobile import public_pages
+from music.api.mobile import router as mobile_router
 from music.api.native import router as native_router
 from music.api.routes import router
 from music.core.access import AccessMiddleware
@@ -19,7 +23,10 @@ from music.core.config import ROOT, Settings
 from music.core.errors import AppError, error_handler
 from music.core.lyrics import LyricsService
 from music.core.streaming import AudioProxy
+from music.db.models import MobileAccount, MobileRegistration, MobileSession
 from music.db.session import Database
+from music.mobile_auth import MobileAuth
+from music.mobile_mail import MobileMailer
 from music.personal import PersonalService
 from music.providers.official import ProviderManager
 from music.service import MusicService
@@ -33,7 +40,9 @@ def migrate(url, *, use_environment=True):
     command.upgrade(config, "head")
 
 
-def create_app(settings=None, providers=None, proxy=None, migrate_on_start=None, probe=None):
+def create_app(
+    settings=None, providers=None, proxy=None, migrate_on_start=None, probe=None, mailer=None
+):
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = settings or Settings()
     if migrate_on_start is None:
@@ -58,6 +67,11 @@ def create_app(settings=None, providers=None, proxy=None, migrate_on_start=None,
             await asyncio.to_thread(migrate, settings.database_url)
         try:
             await db.check_time_schema()
+            if settings.mobile_public:
+                async with db.sessions() as session:
+                    await session.execute(select(MobileAccount.user_key).limit(0))
+                    await session.execute(select(MobileSession.id).limit(0))
+                    await session.execute(select(MobileRegistration.email).limit(0))
             await service.start()
             yield
         finally:
@@ -68,6 +82,7 @@ def create_app(settings=None, providers=None, proxy=None, migrate_on_start=None,
         title="听见 · 个人音乐空间",
         version="0.5.0",
         contact={"name": __author__, "url": "https://github.com/DataShare-duo/music"},
+        openapi_url=None if settings.mobile_public else "/openapi.json",
         lifespan=lifespan,
     )
     app.state.db, app.state.service = db, service
@@ -125,7 +140,16 @@ def create_app(settings=None, providers=None, proxy=None, migrate_on_start=None,
             },
         )
 
-    app.include_router(router)
-    app.include_router(native_router)
+    if settings.mobile_public:
+        app.state.mobile_auth = MobileAuth(
+            db, mailer or MobileMailer(settings), settings.mail_code_secret.get_secret_value()
+        )
+        app.include_router(mobile_router)
+        app.include_router(public_pages)
+        app.include_router(browser_playback, prefix="/api/web")
+        app.include_router(router)
+    else:
+        app.include_router(router)
+        app.include_router(native_router)
 
     return app

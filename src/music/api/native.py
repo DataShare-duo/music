@@ -1,4 +1,4 @@
-"""WeChat-native control API; audio bypasses the container entirely."""
+"""Direct playback controls shared by native clients, and WeChat identity routes."""
 
 from fastapi import APIRouter, Request
 
@@ -15,37 +15,38 @@ from music.schemas.api import (
 )
 
 router = APIRouter(prefix="/api/miniprogram")
+playback_router = APIRouter()
 
 
-@router.post("/songs/{song_id}/playbacks", response_model=NativePlaybackView)
+@playback_router.post("/songs/{song_id}/playbacks", response_model=NativePlaybackView)
 async def create_playback(song_id: int, body: CreateNativePlayback, request: Request):
     return await request.app.state.service.create_playback(
         song_id, str(body.client_request_id), "direct", defer_click=body.defer_click
     )
 
 
-@router.get("/playbacks/{playback_id}", response_model=NativePlaybackView)
+@playback_router.get("/playbacks/{playback_id}", response_model=NativePlaybackView)
 async def playback(playback_id: str, request: Request):
     service = request.app.state.service
     return service.playback_view(await service.get_playback(playback_id, "direct"))
 
 
-@router.post("/playbacks/{playback_id}/started")
+@playback_router.post("/playbacks/{playback_id}/started")
 async def started(playback_id: str, request: Request):
     return await request.app.state.service.started(playback_id, "direct")
 
 
-@router.post("/playbacks/{playback_id}/refresh", response_model=NativePlaybackView)
+@playback_router.post("/playbacks/{playback_id}/refresh", response_model=NativePlaybackView)
 async def refresh(playback_id: str, body: RefreshPlayback, request: Request):
     return await request.app.state.service.refresh(playback_id, body.expected_version, "direct")
 
 
-@router.get("/playbacks/{playback_id}/lyrics", response_model=LyricsView)
+@playback_router.get("/playbacks/{playback_id}/lyrics", response_model=LyricsView)
 async def lyrics(playback_id: str, request: Request):
     return await request.app.state.lyrics.get(playback_id)
 
 
-@router.post("/songs/restore", response_model=RestoreView)
+@playback_router.post("/songs/restore", response_model=RestoreView)
 async def restore(body: RestoreSong, request: Request):
     return await restore_with_timeout(
         request.app.state.service, body.source, body.source_track_id, body.query_hint
@@ -72,3 +73,6 @@ async def personal(request: Request):
             body.get("action"), body.get("data") or {}, user_key(app_id, openid), app_id
         ),
     }
+
+
+router.include_router(playback_router)

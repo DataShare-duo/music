@@ -10,6 +10,7 @@ from music.personal import user_key
 from music.schemas.api import CreateNativePlayback, PlaybackView, RestoreSong, RestoreView
 
 router = APIRouter(prefix="/api/desktop")
+browser_playback = APIRouter()
 LOCAL_PROFILE = "datashare.music.desktop"
 LOCAL_USER = user_key(LOCAL_PROFILE, "local")
 
@@ -29,20 +30,23 @@ async def personal(body: PersonalAction, request: Request):
     return await request.app.state.personal.handle(body.action, body.data, LOCAL_USER, LOCAL_PROFILE)
 
 
-@router.post("/songs/{song_id}/playbacks", response_model=PlaybackView)
+@browser_playback.post("/songs/{song_id}/playbacks", response_model=PlaybackView)
 async def create_playback(song_id: int, body: CreateNativePlayback, request: Request):
     return await request.app.state.service.create_playback(
         song_id, str(body.client_request_id), defer_click=body.defer_click
     )
 
 
-@router.get("/playbacks/{playback_id}/lyrics", response_model=LyricsView)
+@browser_playback.get("/playbacks/{playback_id}/lyrics", response_model=LyricsView)
 async def lyrics(playback_id: str, request: Request):
     return await request.app.state.lyrics.get(playback_id, "proxy")
 
 
-@router.post("/songs/restore", response_model=RestoreView)
+@browser_playback.post("/songs/restore", response_model=RestoreView)
 async def restore(body: RestoreSong, request: Request):
     return await restore_with_timeout(
         request.app.state.service, body.source, body.source_track_id, body.query_hint
     )
+
+
+router.include_router(browser_playback)

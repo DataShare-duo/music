@@ -29,6 +29,7 @@ import {
 import { usePlayer } from './stores/player'
 import { usePersonal } from './stores/personal'
 import Cover from './components/Cover.vue'
+import CloudAccount from './components/CloudAccount.vue'
 import PlayerBar from './components/PlayerBar.vue'
 import DesktopDiagnostics from './components/DesktopDiagnostics.vue'
 import DesktopLibrary from './components/DesktopLibrary.vue'
@@ -36,8 +37,9 @@ import DesktopPlayer from './components/DesktopPlayer.vue'
 import DesktopShare from './components/DesktopShare.vue'
 import { useDesktopMediaSession } from './media-session'
 
-const props = defineProps<{ desktop?: boolean }>()
+const props = defineProps<{ desktop?: boolean; cloud?: boolean }>()
 const personal = usePersonal()
+if (props.cloud) personal.configureCloud()
 const webSources = ['soda', 'netease', 'kuwo'] as const
 const player = usePlayer(),
   mode = ref<'home' | 'search' | 'mine' | 'diagnostics'>('home'),
@@ -104,6 +106,7 @@ function openAuxiliary(target: 'mine' | 'diagnostics') {
   playerOpen.value = false
   aboutOpen.value = false
   mode.value = target
+  if (target === 'mine' && props.cloud && personal.email) void personal.load()
   window.scrollTo({ top: 0 })
 }
 
@@ -263,8 +266,9 @@ onUnmounted(() => {
             <Link2 :size="17" />打开分享
           </button>
         </nav>
+        <CloudAccount v-if="cloud && mode === 'mine'" />
         <DesktopLibrary
-          v-if="mode === 'mine'"
+          v-if="mode === 'mine' && (!cloud || personal.active)"
           @expand="playerOpen = true"
           @about="aboutOpen = true"
           @diagnostics="openAuxiliary('diagnostics')"
@@ -548,7 +552,7 @@ onUnmounted(() => {
         ><span class="modal-mark"><Waves /></span>
         <h2>简单一点，听见更多</h2>
         <p>作者：DataShare</p>
-        <p>这是个人使用的轻量音乐空间，基于 FastAPI、SQLite、Vue 和固定版本 musicdl 构建</p>
+        <p>这是个人使用的轻量音乐空间，基于 FastAPI、Vue 和固定版本 musicdl 构建</p>
         <p>
           推荐来自热门关键词检索，不是官方热榜，仅展示通过完整版验证的歌曲，不可用歌曲暂时隐藏并定期复检，不绕过会员或访问权限
         </p>

@@ -26,3 +26,20 @@ miniprogram/project.private.config.json
 miniprogram/*.tsbuildinfo
 *.key
 *.pem
+
+# Mobile SDK/build output and signing material
+android/.gradle/
+android/local.properties
+harmony/.hvigor/
+harmony/**/oh_modules/
+harmony/local.properties
+harmony/build-profile.local.json5
+*.apk
+*.hap
+*.hsp
+*.jks
+*.keystore
+*.p12
+*.p7b
+*.cer
+deploy/gcp/*.local

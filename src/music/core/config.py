@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import dotenv_values
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[3]
@@ -37,6 +37,17 @@ class Settings(BaseSettings):
     auto_migrate: bool = False
     database_tls: bool = False
     database_ca_file: str | None = None
+    mobile_public: bool = False
+    android_cert_sha256: str = Field(
+        default="", pattern=r"^(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$|^$"
+    )
+    mail_code_secret: SecretStr = SecretStr("")
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "ssl"] = "starttls"
+    smtp_from: str = ""
+    smtp_user: str = ""
+    smtp_password: SecretStr = SecretStr("")
     wechat_app_id: str = "wxe1af0ed55ed257b7"
     frontend_dist: Path = ROOT / "frontend/dist"
     request_concurrency: int = Field(default=16, ge=1, le=128)

@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { post } from '../api'
+import { ApiError, post } from '../api'
 import { savedSong, songKey, type SavedSong } from '../desktop-songs'
 
 export type MarkKind = 'favorite' | 'like'
@@ -29,6 +29,12 @@ interface Profile {
   recent: History<SongEntry>
   conflict?: boolean
 }
+interface Session {
+  email: string
+  access_token: string
+  refresh_token: string
+  recovery_code?: string
+}
 
 function avatarPayload(file: File) {
   if (
@@ -52,10 +58,97 @@ export const usePersonal = defineStore('desktop-personal', () => {
   const error = ref('')
   const busy = ref(false)
   const marksPending = ref(new Set<string>())
+  const email = ref('')
+  const recoveryCode = ref('')
+  let cloud = false
+  let session: Session | undefined
   let pending = Promise.resolve()
 
+  function remember(value?: Session) {
+    session = value
+    email.value = value?.email || ''
+    if (value)
+      sessionStorage.setItem(
+        'listen.session',
+        JSON.stringify({
+          email: value.email,
+          access_token: value.access_token,
+          refresh_token: value.refresh_token,
+        }),
+      )
+    else {
+      sessionStorage.removeItem('listen.session')
+      profile.value = undefined
+      avatar.value = ''
+      recoveryCode.value = ''
+    }
+  }
+
+  function configureCloud() {
+    cloud = true
+    try {
+      const cached = JSON.parse(
+        sessionStorage.getItem('listen.session') || 'null',
+      ) as Session | null
+      if (cached?.access_token && cached.refresh_token && cached.email) remember(cached)
+    } catch {
+      remember()
+    }
+  }
+
+  const auth = '/mobile/v1/auth/'
+  const sendCode = (email: string, password: string) =>
+    post<{ email: string; registration_id: string }>(auth + 'register', { email, password })
+
+  async function signIn(action: 'login' | 'verify' | 'recover', data: object) {
+    const value = await post<Session>(auth + action, data)
+    remember(value)
+    recoveryCode.value = value.recovery_code || ''
+    await load()
+  }
+
+  async function authorized<T>(path: string, data: object): Promise<T> {
+    const current = session
+    if (!current) throw new Error('请登录个人空间')
+    const send = (token: string) =>
+      post<T>(path, data, { headers: { Authorization: 'Bearer ' + token } })
+    try {
+      return await send(current.access_token)
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'invalid_session' || session !== current)
+        throw error
+      try {
+        const next = await post<Session>(auth + 'refresh', { refresh_token: current.refresh_token })
+        if (session !== current) throw new Error('登录已切换')
+        remember(next)
+        return await send(next.access_token)
+      } catch (refreshError) {
+        if (
+          session === current &&
+          refreshError instanceof ApiError &&
+          refreshError.code === 'invalid_session'
+        )
+          remember()
+        throw refreshError
+      }
+    }
+  }
+
+  function logout() {
+    return enqueue(async () => {
+      try {
+        if (session) await authorized(auth + 'logout', {})
+      } finally {
+        remember()
+      }
+    })
+  }
+
   async function call(action: string, data: object = {}) {
-    const value = await post<Profile>('/desktop/personal', { action, data })
+    const payload = { action, data }
+    const value = cloud
+      ? (await authorized<{ data: Profile }>('/mobile/v1/personal', payload)).data
+      : await post<Profile>('/desktop/personal', payload)
     profile.value = value
     if (action === 'avatar.get') avatar.value = value.avatar
     return value
@@ -81,6 +174,7 @@ export const usePersonal = defineStore('desktop-personal', () => {
   }
 
   function load() {
+    if (cloud && !session) return Promise.resolve()
     return updateProfile(async () => {
       const value = await call('profile.get')
       if (value.active) await call('avatar.get')
@@ -136,6 +230,12 @@ export const usePersonal = defineStore('desktop-personal', () => {
     error,
     busy,
     marksPending,
+    email,
+    recoveryCode,
+    configureCloud,
+    sendCode,
+    signIn,
+    logout,
     load,
     enable,
     marked,
