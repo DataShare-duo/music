@@ -22,12 +22,18 @@ class PersonalAction(BaseModel):
     data: dict = Field(default_factory=dict)
 
 
+class BrowserRestoreSong(RestoreSong):
+    metadata_only: bool = False
+
+
 @router.post("/personal")
 async def personal(body: PersonalAction, request: Request):
     origin = request.headers.get("origin")
     if origin is not None and origin != str(request.base_url).rstrip("/"):
         raise AppError("cross_site_request", "不接受跨站个人操作", 403)
-    return await request.app.state.personal.handle(body.action, body.data, LOCAL_USER, LOCAL_PROFILE)
+    return await request.app.state.personal.handle(
+        body.action, body.data, LOCAL_USER, LOCAL_PROFILE
+    )
 
 
 @browser_playback.post("/songs/{song_id}/playbacks", response_model=PlaybackView)
@@ -43,9 +49,13 @@ async def lyrics(playback_id: str, request: Request):
 
 
 @browser_playback.post("/songs/restore", response_model=RestoreView)
-async def restore(body: RestoreSong, request: Request):
+async def restore(body: BrowserRestoreSong, request: Request):
     return await restore_with_timeout(
-        request.app.state.service, body.source, body.source_track_id, body.query_hint
+        request.app.state.service,
+        body.source,
+        body.source_track_id,
+        body.query_hint,
+        metadata_only=body.metadata_only,
     )
 
 

@@ -394,11 +394,11 @@ it('opens Web downloads after sharing without interrupting playback', async () =
   expect(document.activeElement?.textContent).toBe('客户端下载')
   expect(root.querySelector('.hero')).toBeNull()
   const packages = [...root.querySelectorAll<HTMLAnchorElement>('.download-list a')]
-  const base = 'https://github.com/DataShare-duo/music/releases/download/v0.2.1/'
+  const base = 'https://github.com/DataShare-duo/music/releases/download/v0.2.2/'
   expect(packages.map((link) => link.href)).toEqual([
-    base + 'Tingjian-Windows-x64-v0.2.1.exe',
-    base + 'Tingjian-Android-v1.0.1-test.apk',
-    base + 'Tingjian-HarmonyOS-v1.0.1-unsigned.hap',
+    base + 'Tingjian-Windows-x64-v0.2.2.exe',
+    base + 'Tingjian-Android-v1.0.2-test.apk',
+    base + 'Tingjian-HarmonyOS-v1.0.2-unsigned.hap',
   ])
   expect(root.querySelector('.download-list')?.textContent).toContain('签名后安装')
   expect(root.querySelector('audio')).toBe(audio)
@@ -472,21 +472,18 @@ it('waits for the server retry interval on Web search and then renders results',
   }
 })
 
-it('separates Web search matches from verified playback when a page is empty', async () => {
+it('shows unverified songs and keeps search rows after an unavailable playback', async () => {
   app.unmount()
   vi.mocked(api).mockImplementation(async (path) =>
     path === '/account/auth/session'
       ? { email: null }
       : {
           ...list,
-          items: [],
-          count: 0,
-          has_more: true,
-          verification_total: 8,
-          verification_unavailable: 8,
+          items: [{ ...track, audio_kind: 'unknown', play_source: null, play_source_name: null }],
         },
   )
-  app = createApp(App, { desktop: true, cloud: true }).use(createPinia())
+  pinia = createPinia()
+  app = createApp(App, { desktop: true, cloud: true }).use(pinia)
   app.mount(root)
   root.querySelectorAll<HTMLButtonElement>('aside > button')[1]!.click()
   await nextTick()
@@ -497,10 +494,68 @@ it('separates Web search matches from verified playback when a page is empty', a
   form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   await rendered()
 
-  expect(root.querySelector('.empty h3')?.textContent).toBe('当前页暂无通过完整版验证的歌曲')
-  expect(root.querySelector('.empty p')?.textContent).toContain('已找到 8 首候选歌曲')
-  expect(root.querySelector('.pages button:last-child')?.textContent).toContain('下一页')
-  expect(root.querySelector('.song')).toBeNull()
+  expect(root.querySelector('.song')?.textContent).toContain(track.title)
+  expect(root.querySelector('.source-col')?.textContent).toContain('汽水音乐')
+  usePlayer(pinia).hideSong(track.id)
+  await nextTick()
+  expect(root.querySelector('.song')?.textContent).toContain(track.title)
+  expect(root.querySelector('.verification-progress')).toBeNull()
+})
+
+it('opens a desktop share in the wider Web dialog and keeps a manual play action if autoplay is blocked', async () => {
+  app.unmount()
+  pinia = createPinia()
+  const song = {
+    ...track,
+    id: 898,
+    source: 'kuwo',
+    source_track_id: '7095195',
+    title: '大鱼',
+    artist: '周深',
+  } as const
+  const requests = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({ status: 'available', song, message: '' }))
+  app = createApp(App, { desktop: true, cloud: true }).use(pinia)
+  app.mount(root)
+  const player = usePlayer(pinia)
+  const start = vi.spyOn(player, 'play').mockImplementation(async () => {
+    player.current = song
+    player.needsGesture = true
+    player.message = '浏览器需要你的确认，点击播放继续'
+  })
+  const resume = vi.spyOn(player, 'toggle').mockImplementation(async () => {
+    player.needsGesture = false
+    player.playing = true
+  })
+  const share = [...root.querySelectorAll<HTMLButtonElement>('aside > button')].find((button) =>
+    button.textContent?.includes('打开分享'),
+  )!
+  share.click()
+  await nextTick()
+  const dialog = root.querySelector('.share-wide [role="dialog"]')!
+  const input = dialog.querySelector('textarea')!
+  expect(input.rows).toBe(5)
+  input.value = 'tingjian://song?s=kuwo&t=7095195&q=%E5%A4%A7%E9%B1%BC&a=%E5%91%A8%E6%B7%B1'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  dialog
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await rendered()
+
+  const [, init] = requests.mock.calls.find(([path]) => path === '/api/desktop/songs/restore')!
+  expect(JSON.parse(String(init?.body))).toEqual({
+    source: 'kuwo',
+    source_track_id: '7095195',
+    query_hint: '大鱼',
+    metadata_only: true,
+  })
+  expect(start).toHaveBeenCalledWith(song, [song], undefined, true)
+  expect(root.querySelector('.share-wide [role="status"]')?.textContent).toContain('点击播放继续')
+  dialog.querySelector<HTMLButtonElement>('.primary')!.click()
+  await rendered()
+  expect(resume).toHaveBeenCalledOnce()
+  expect(root.querySelector('.share-wide')).toBeNull()
 })
 
 it('credits DataShare in the page footer and about dialog', async () => {

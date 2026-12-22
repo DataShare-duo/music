@@ -28,11 +28,10 @@ class MusicService(CatalogService):
             if source == "all":
                 return await self._refresh_all_search(key, query, page, cached)
             tracks = await self.providers.search(source, query, page, 20)
-            ids = await self.upsert_tracks(tracks)
+            ids = await self.upsert_tracks(tracks, verify=False)
             await self.set_cache(
                 key, {"ids": ids, "has_more": len(tracks) == 20}, self.settings.search_ttl
             )
-            await self.enqueue(ids)
         except AppError as exc:
             value = dict(cached.value) if cached else {"ids": [], "has_more": False}
             value["message"], value["failed"] = exc.message, True
@@ -94,11 +93,10 @@ class MusicService(CatalogService):
             async with self.search_source_slots:
                 try:
                     tracks = await self.providers.search(source, query, page, 4)
-                    ids = await self.upsert_tracks(tracks[:4])
+                    ids = await self.upsert_tracks(tracks[:4], verify=False)
                     by_source[source] = ids
                     more[source] = len(tracks) >= 4
                     states[source].update(status="ok", count=len(ids), stale=False)
-                    await self.enqueue(ids)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
@@ -145,25 +143,23 @@ class MusicService(CatalogService):
                     self._schedule_search(key, source, query, page, cached)
                     running = True
             ids = cached.value.get("ids", []) if cached else []
-            items = await self.songs(ids)
-            progress = await self.progress(ids=ids)
-            refreshing = running or bool(progress["verification_pending"])
+            items = await self.songs(ids, verified_only=False)
             message = (
                 "服务繁忙，暂时展示已有搜索结果"
                 if overloaded
                 else (cached.value.get("message") if cached else None)
             )
-            if not message and refreshing:
-                message = "正在验证可播放歌曲，结果会逐步展示"
-            if not message and not refreshing and not items:
-                message = "暂未找到可确认完整版的歌曲，系统会定期重新检查"
+            if not message and running:
+                message = "正在搜索歌曲，结果会逐步展示"
+            if not message and not running and not items:
+                message = "未找到匹配的歌曲"
             return SongList(
                 items=items,
                 count=len(items),
                 search_sources=cached.value.get("search_sources", []) if cached else [],
                 page=page,
                 has_more=cached.value.get("has_more", False) if cached else False,
-                refreshing=refreshing,
+                refreshing=running,
                 stale=overloaded
                 or bool(
                     cached
@@ -175,7 +171,6 @@ class MusicService(CatalogService):
                 ),
                 message=message,
                 updated_at=cached.updated_at if cached else None,
-                **progress,
             )
 
     def _schedule_search(self, key, source, query, page, cached):
@@ -308,7 +303,7 @@ class MusicService(CatalogService):
                 try:
                     tracks = await self.providers.search(source, keyword, page, 20)
                     ids = await self.upsert_tracks(tracks, recommended=True)
-                    await self.enqueue(ids)
+                    await self.enqueue(ids, activate=True)
                     successes += 1
                 except asyncio.CancelledError:
                     raise
@@ -434,13 +429,9 @@ class MusicService(CatalogService):
                     raise AppError(
                         "invalid_source", "该歌曲的来源已停用", 400, song_id=song_id, hidden=True
                     )
-                if not song or song.verification_state != "available":
+                if not song:
                     raise AppError(
-                        "full_audio_unavailable",
-                        "当前歌曲没有可确认的完整版，已暂时隐藏",
-                        409,
-                        song_id=song_id,
-                        hidden=True,
+                        "full_audio_unavailable", "歌曲记录不存在，请重新搜索", 409, song_id=song_id
                     )
                 pb = Playback(
                     id=str(uuid4()),
@@ -522,9 +513,7 @@ class MusicService(CatalogService):
                         )
                         await db.commit()
                     raise exc from None
-                exc = FullAudioUnavailable(
-                    "完整版获取超时，已暂时隐藏，冷却后自动重试", retryable=True
-                )
+                exc = FullAudioUnavailable("获取音源超时，请稍后重试", retryable=True)
                 await self.hide_song(song_id, exc)
                 await self.fail(pb.id, exc)
                 raise exc from None

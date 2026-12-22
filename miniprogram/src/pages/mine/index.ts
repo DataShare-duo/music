@@ -94,7 +94,7 @@ Page({
   about() {
     wx.showModal({
       title: "关于听见",
-      content: "DataShare · 仅供个人非商业使用\n仅展示已验证完整版，个人资料与音乐服务独立保存",
+      content: "DataShare · 仅供个人非商业使用\n首页推荐已验证完整版，搜索结果点击后获取音源",
       showCancel: false,
     });
   },

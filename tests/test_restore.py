@@ -3,6 +3,7 @@ import asyncio
 from sqlalchemy import select
 from test_api import system as system
 
+from music.core.restore import restore_with_timeout
 from music.db.models import Song, SongStats
 from music.providers.official import Track
 
@@ -53,6 +54,21 @@ async def test_restore_rejects_wrong_id_and_cools_misses(system):
     count = len(providers.searches)
     assert (await client.post("/api/miniprogram/songs/restore", json=body)).json()["song"] is None
     assert len(providers.searches) == count
+
+
+async def test_browser_share_can_resolve_exact_metadata_before_playback(system):
+    client, service, providers, _ = system
+    status = await restore_with_timeout(service, "kuwo", "3", "歌曲", metadata_only=True)
+    assert status["status"] == "available"
+    assert status["song"].source_track_id == "3" and status["song"].audio_kind == "unknown"
+    await service.scan_due()
+    await service.wait_for_idle()
+    assert not providers.resolutions
+    from test_api import playback
+
+    response = await playback(client, status["song"].id)
+    assert response.status_code == 200 and response.json()["state"] == "ready"
+    assert providers.resolutions == [("kuwo", "3")]
 
 
 async def test_restore_merges_concurrent_metadata_work_and_existing_song_does_not_search(system):

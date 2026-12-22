@@ -1,6 +1,6 @@
 page {
-  background: #fbf8f3;
-  color: #292b2a;
+  background: #f8f9fa;
+  color: #2c3430;
   font-size: 28rpx;
   font-family:
     system-ui,

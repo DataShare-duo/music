@@ -38,7 +38,9 @@ async def test_default_search_queries_all_sources_without_audio_resolution_and_i
     assert len(result["search_sources"]) == 5
     assert all(row["status"] == "ok" for row in result["search_sources"])
     assert not providers.resolutions
-    assert result["items"] == []  # Metadata cannot bypass full-audio validation.
+    assert not service.enqueue.await_count
+    assert len(result["items"]) == 20
+    assert all(row["audio_kind"] == "unknown" for row in result["items"])
 
 
 async def test_aggregate_pages_are_real_disjoint_twenty_candidate_pages_and_cache_hits_do_not_refetch(
@@ -58,7 +60,8 @@ async def test_aggregate_pages_are_real_disjoint_twenty_candidate_pages_and_cach
     count = len(providers.searches)
     await client.get("/api/search", params={"q": "分页", "page": 1})
     assert len(providers.searches) == count
-    assert one["has_more"] and all(row["audio_kind"] == "full" for row in one["items"])
+    assert one["has_more"] and all(row["audio_kind"] == "unknown" for row in one["items"])
+    assert not providers.resolutions
 
 
 async def test_one_broken_source_keeps_other_results_and_only_its_own_old_candidates(system):
@@ -240,6 +243,8 @@ async def test_partial_aggregate_progress_is_visible_while_one_source_is_still_r
         await asyncio.wait_for(other_done.wait(), 5)
         result = (await client.get("/api/search", params={"q": "慢来源"})).json()
         assert result["refreshing"]
+        assert result["items"]
+        assert not providers.resolutions
         assert any(row["status"] == "ok" for row in result["search_sources"])
         assert (
             next(row for row in result["search_sources"] if row["source"] == "soda")["status"]

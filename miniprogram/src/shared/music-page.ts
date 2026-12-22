@@ -135,10 +135,10 @@ export function registerMusicPage(mode: "home" | "search"): void {
     renderResult(state: CatalogState) {
       const player = getApp<MusicApp>().player;
       this.availabilityRevision = player?.availabilityRevision || 0;
-      const available =
-        player?.acceptAvailable(state.result?.items || [], state.revision) ||
-        [];
-      const items = presentSongs(available);
+      const results = state.result?.items || [];
+      const items = presentSongs(
+        mode === "search" ? results : player?.acceptAvailable(results, state.revision) || [],
+      );
       this.setData({
         items,
         featured: items.slice(0, 4),

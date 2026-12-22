@@ -76,7 +76,7 @@ class MusicApi {
             val connection = URL(BuildConfig.MUSIC_ORIGIN + root + path).openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
+            connection.readTimeout = if (path.startsWith("/songs/") && path.endsWith("/playbacks")) 40_000 else 20_000
             connection.setRequestProperty("Accept", "application/json")
             if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
             try {

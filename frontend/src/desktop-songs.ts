@@ -25,7 +25,9 @@ export function shareCode(song: SavedSong) {
 export function readShareCode(value: string): SavedSong | null {
   const text = value.trim()
   if (text.length > 8192) return null
-  const embedded = text.match(/(?:tingjian:\/\/song|\/pages\/song\/index)\?([^\s]+)/)?.[1]
+  const embedded = text.match(
+    /(?:tingjian:\/\/song|https:\/\/music-share\.bot\.cd\/song|\/pages\/song\/index)\?([^\s]+)/,
+  )?.[1]
   const query = new URLSearchParams(embedded || text)
   const source = query.get('s') as Source
   const source_track_id = query.get('t') || ''
@@ -55,11 +57,13 @@ export async function restoreSong(
   song: SavedSong,
   signal: AbortSignal,
   progress: (message: string) => void,
+  metadataOnly = false,
 ) {
   const body = {
     source: song.source,
     source_track_id: song.source_track_id,
     query_hint: song.title.slice(0, 100),
+    ...(metadataOnly ? { metadata_only: true } : {}),
   }
   for (let attempt = 0; attempt < 12; attempt++) {
     signal.throwIfAborted()

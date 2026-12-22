@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -19,7 +20,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +39,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,10 +57,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private val Paper = Color(0xFFFBF8F3)
-private val Rust = Color(0xFF963F26)
-private val Ink = Color(0xFF302624)
-private val Warm = Color(0xFFF0DFD0)
+private val Paper = Color(0xFFF8F9FA)
+private val Pine = Color(0xFF28624E)
+private val Ink = Color(0xFF2C3430)
+private val Sage = Color(0xFFEDF4EF)
+private val Muted = Color(0xFF56675D)
+private val Line = Color(0xFFE1E8DF)
+private val ListenColors = lightColorScheme(
+    primary = Pine, onPrimary = Color.White, primaryContainer = Sage, onPrimaryContainer = Pine,
+    secondary = Pine, onSecondary = Color.White, secondaryContainer = Sage, onSecondaryContainer = Pine,
+    background = Paper, onBackground = Ink, surface = Color.White, onSurface = Ink,
+    surfaceVariant = Sage, onSurfaceVariant = Muted, outline = Color(0xFF798980), outlineVariant = Line
+)
 private val Moods = listOf("华语流行", "抖音热歌", "民谣", "治愈", "轻音乐", "经典华语")
 
 @Composable
@@ -56,6 +76,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
     val account = engine.personal
     val ui = rememberCoroutineScope()
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     var screen by remember { mutableStateOf("home") }
     var previous by remember { mutableStateOf("home") }
     var query by remember { mutableStateOf("") }
@@ -84,6 +105,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
     fun search(text: String) {
         val keyword = text.trim().take(100)
         if (keyword.isBlank()) return
+        focus.clearFocus()
         query = keyword
         committed = keyword
         page = 1
@@ -92,6 +114,17 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
         screen = "search"
         version++
         action { account.record("search", obj("type" to "put", "query" to keyword)) }
+    }
+    fun navigate(destination: String) {
+        if (screen == destination) return
+        focus.clearFocus()
+        screen = destination
+        if (destination == "home" || destination == "search") {
+            songs = emptyList()
+            result = JSONObject()
+            error = ""
+            loading = destination == "home" || committed.isNotBlank()
+        }
     }
     fun toggleMark(kind: String, song: Song) {
         if (account.email.isBlank()) {
@@ -135,7 +168,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
             } catch (problem: CancellationException) { throw problem }
             catch (problem: Exception) { error = problem.userMessage() }
             loading = false
-            delay(if (result.optBoolean("refreshing") || result.optInt("verification_pending") > 0) 3000 else 60000)
+            delay(if (result.optBoolean("refreshing")) 3000 else 60000)
         }
     }
     LaunchedEffect(visible, screen == "mine") {
@@ -152,89 +185,104 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
         }
     }
     BackHandler(screen != "home" || showQueue) {
-        if (showQueue) showQueue = false else screen = if (screen == "player") previous else "home"
+        when {
+            showQueue -> showQueue = false
+            screen == "player" -> screen = previous
+            screen == "diagnostics" -> navigate("mine")
+            else -> navigate("home")
+        }
     }
 
-    MaterialTheme(colorScheme = lightColorScheme(primary = Rust, surface = Paper, background = Paper, onSurface = Ink)) {
+    MaterialTheme(colorScheme = ListenColors) {
         Scaffold(
             containerColor = Paper, snackbarHost = { SnackbarHost(snack) },
             bottomBar = {
-                if (screen != "player" && engine.current != null) {
-                    Surface(tonalElevation = 5.dp, modifier = Modifier.navigationBarsPadding()) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-                            if (engine.duration > 0) LinearProgressIndicator(
-                                progress = { (engine.position.toFloat() / engine.duration).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth())
-                            Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Row(Modifier.weight(1f).clickable(onClick = ::openPlayer),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Cover(checkNotNull(engine.current), 42)
-                                    Column(Modifier.padding(start = 8.dp)) {
-                                        Text(engine.current?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(engine.current?.sourceName.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                                TextButton({ engine.step(-1) }) { Text("上一首") }
-                                FilledTonalButton(engine::toggle) { Text(if (engine.playing || engine.loading) "暂停" else "播放") }
-                                TextButton({ engine.step(1) }) { Text("下一首") }
-                            }
-                        }
+                if (screen != "player") Column {
+                    engine.current?.let { MiniPlayer(engine, it, ::openPlayer) }
+                    if (engine.current == null && engine.message.isNotBlank() && screen in setOf("home", "search")) {
+                        Text(engine.message, Modifier.fillMaxWidth().background(Sage).padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider(color = Line)
+                    NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
+                        NavigationBarItem(screen == "home", { navigate("home") },
+                            icon = { Icon(Icons.Filled.Home, null) }, label = { Text("发现") })
+                        NavigationBarItem(screen == "search", { navigate("search") },
+                            icon = { Icon(Icons.Filled.Search, null) }, label = { Text("搜索") })
+                        NavigationBarItem(screen == "mine" || screen == "diagnostics", { navigate("mine") },
+                            icon = { Icon(Icons.Filled.Person, null) }, label = { Text("我的") })
                     }
                 }
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
                 if (screen != "player") {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton({
-                            songs = emptyList(); result = JSONObject(); screen = "home"; version++
-                        }) { Text("听见", fontSize = 24.sp) }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_launcher), null,
+                            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)), tint = Color.Unspecified)
+                        Text("听见", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, color = Ink)
                         Spacer(Modifier.weight(1f))
-                        TextButton({ screen = "search"; songs = emptyList(); result = JSONObject(); version++ }) {
-                            Text("搜索")
+                        if (screen == "home") IconButton({ share(BuildConfig.MUSIC_ORIGIN) }) {
+                            Icon(Icons.Filled.Share, "分享首页", tint = Pine)
                         }
-                        TextButton({ screen = "mine" }) { Text("我的") }
                     }
                 }
                 when (screen) {
-                    "home", "search" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    "home", "search" -> LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(top = 5.dp, bottom = 18.dp)
+                    ) {
                         if (screen == "home") {
                             item {
-                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                                    .background(Brush.linearGradient(listOf(Rust, Color(0xFFC87553))))
-                                    .padding(22.dp)) {
-                                    Text("给生活留一点音乐的时间", color = Color.White, fontSize = 28.sp)
-                                    Spacer(Modifier.height(12.dp))
-                                    FilledTonalButton({ songs.randomOrNull()?.let { engine.play(it, songs) } },
-                                        enabled = songs.isNotEmpty()) { Text("随心听一首") }
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                                    .background(Brush.linearGradient(listOf(Sage, Color(0xFFE3EDDF))))
+                                    .padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("发现好音乐", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Pine)
+                                        Text("酷我 · 网易云 · 酷狗", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                        Button({ songs.randomOrNull()?.let { engine.play(it, songs) } }, enabled = songs.isNotEmpty()) {
+                                            Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
+                                            Text("随心听", Modifier.padding(start = 5.dp))
+                                        }
+                                    }
+                                    Box(Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(Pine),
+                                        contentAlignment = Alignment.Center) { Text("♫", color = Sage, fontSize = 33.sp) }
                                 }
                             }
                             item {
-                                Moods.chunked(3).forEach { row ->
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        row.forEach { mood ->
-                                            AssistChip(onClick = { search(mood) }, label = { Text(mood) })
-                                        }
-                                    }
+                                OutlinedButton({ navigate("search") }, Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Filled.Search, null, Modifier.size(19.dp))
+                                    Text("按歌名或歌手搜索", Modifier.padding(start = 7.dp))
                                 }
+                            }
+                            item {
+                                MoodChoices("此刻想听什么", ::search)
                             }
                             item {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("发现好音乐", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                                    TextButton({ version++ }) { Text("换一批") }
-                                    TextButton({ share(BuildConfig.MUSIC_ORIGIN) }) { Text("分享首页") }
+                                    Text("为你推荐", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    OutlinedButton({ version++ }, enabled = !loading) { Text("换一批") }
                                 }
                             }
                         } else {
                             item {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedTextField(query, { query = it.take(100) }, Modifier.weight(1f),
-                                        label = { Text("歌名或歌手") }, singleLine = true)
-                                    TextButton({ search(query) }) { Text("搜索") }
+                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text("搜索歌曲", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(query, { query = it.take(100) }, Modifier.weight(1f),
+                                            placeholder = { Text("输入歌名或歌手") }, shape = RoundedCornerShape(14.dp),
+                                            leadingIcon = { Icon(Icons.Filled.Search, null) }, singleLine = true,
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                            keyboardActions = KeyboardActions(onSearch = { search(query) }))
+                                        Button({ search(query) }, enabled = query.isNotBlank()) { Text("搜索") }
+                                    }
                                 }
                             }
                             val history = account.history("search")
-                            if (history.isNotEmpty()) {
+                            if (committed.isEmpty() && history.isEmpty()) item {
+                                MoodChoices("从这里开始听", ::search)
+                            }
+                            if (committed.isEmpty() && history.isNotEmpty()) {
                                 item {
                                     TextButton({ action { account.record("search", obj("type" to "clear")) } }) {
                                         Text("清空搜索历史")
@@ -247,29 +295,34 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
                                     }
                                 }
                             }
+                            if (committed.isNotBlank()) item {
+                                Text("搜索结果 · ${songs.size} 首", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
                             val progress = result.rows("search_sources")
                             if (progress.isNotEmpty()) item {
                                 Text(progress.joinToString("  ") {
                                     it.text("name") + when (it.text("status")) {
-                                        "pending" -> "验证中"
+                                        "pending" -> "搜索中"
                                         "error" -> "暂不可用"
                                         else -> " " + it.optInt("count")
                                     }
-                                }, style = MaterialTheme.typography.bodySmall)
+                                }, color = Muted, style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        if (loading || result.optInt("verification_pending") > 0) item {
+                        if (loading || result.optBoolean("refreshing")) item {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
-                            if (result.optInt("verification_pending") > 0) Text("正在验证完整版音源")
+                            Text(if (screen == "search") "正在搜索歌曲" else "正在准备推荐", color = Muted,
+                                style = MaterialTheme.typography.bodySmall)
                         }
-                        if (error.isNotBlank()) item { Text(error, color = Rust); TextButton({ version++ }) { Text("重试") } }
+                        if (error.isNotBlank()) item { Text(error, color = Pine); TextButton({ version++ }) { Text("重试") } }
                         items(songs, key = { it.id }) { song ->
                             SongRow(song, engine.current?.key == song.key) {
                                 if (engine.current?.key == song.key) engine.toggle() else engine.play(song, songs)
                             }
                         }
                         if (screen == "search" && committed.isNotBlank()) item {
-                            if (songs.isEmpty() && !loading) Text(result.text("message").ifBlank { "暂无已验证歌曲" })
+                            if (songs.isEmpty() && !loading && !result.optBoolean("refreshing") && error.isBlank())
+                                Text(result.text("message").ifBlank { "未找到匹配的歌曲" }, color = Muted)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround,
                                 verticalAlignment = Alignment.CenterVertically) {
                                 TextButton({ page--; songs = emptyList() }, enabled = page > 1 && !loading) { Text("上一页") }
@@ -277,7 +330,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
                                 TextButton({ page++; songs = emptyList() }, enabled = result.optBoolean("has_more") && !loading) { Text("下一页") }
                             }
                         }
-                        if (screen == "home") item { Text("作者 · DataShare", color = Rust) }
+                        if (screen == "home") item { Text("作者 · DataShare", color = Muted, style = MaterialTheme.typography.bodySmall) }
                     }
                     "mine" -> AccountScreen(engine, { screen = "diagnostics" }, ::action,
                         { value -> copy(value) }) { song, list -> engine.play(song, list) }
@@ -316,25 +369,78 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
 }
 
 @Composable
+private fun MoodChoices(title: String, choose: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Moods.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { mood ->
+                    FilledTonalButton({ choose(mood) }, Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp)) {
+                        Text(mood, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Cover(song: Song, size: Int) {
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape(10.dp)).background(Warm), contentAlignment = Alignment.Center) {
-        Text("♪", color = Rust, fontSize = (size / 3).sp)
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(if (size > 100) 22.dp else 10.dp))
+        .background(Sage), contentAlignment = Alignment.Center) {
+        Text("♪", color = Pine, fontSize = (size / 3).sp)
         if (song.cover.isNotEmpty()) AsyncImage(song.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
 @Composable
 private fun SongRow(song: Song, selected: Boolean, play: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-        .background(if (selected) Warm else Color.Transparent).clickable(onClick = play).padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Cover(song, 46)
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artist + " · " + song.sourceName, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    Surface(onClick = play, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+        color = if (selected) Sage else Color.White, border = BorderStroke(1.dp, Line)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(song, 44)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(song.title, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.artist + " · " + song.sourceName, color = Muted,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Filled.PlayArrow, null, Modifier.size(22.dp), tint = Pine)
         }
-        Text(if (selected) "♫" else "▶", color = Rust)
     }
+}
+
+@Composable
+private fun MiniPlayer(engine: MusicEngine, song: Song, open: () -> Unit) {
+    Surface(color = Color.White, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            LinearProgressIndicator(
+                progress = { if (engine.duration > 0) (engine.position.toFloat() / engine.duration).coerceIn(0f, 1f) else 0f },
+                modifier = Modifier.fillMaxWidth(), trackColor = Line
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = open),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Cover(song, 42)
+                    Column(Modifier.padding(start = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(engine.message.ifBlank { song.sourceName }, color = Muted,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                IconButton({ engine.step(-1) }) { Icon(painterResource(android.R.drawable.ic_media_previous), "上一首", tint = Pine) }
+                FilledIconButton(engine::toggle) { PlayControlIcon(engine.playing || engine.loading) }
+                IconButton({ engine.step(1) }) { Icon(painterResource(android.R.drawable.ic_media_next), "下一首", tint = Pine) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayControlIcon(pausing: Boolean) {
+    if (pausing) Icon(painterResource(android.R.drawable.ic_media_pause), "暂停")
+    else Icon(Icons.Filled.PlayArrow, "播放")
 }
 
 @Composable
@@ -352,16 +458,18 @@ private fun FullPlayer(engine: MusicEngine, song: Song, close: () -> Unit, queue
         }
     }
     Column(Modifier.fillMaxHeight()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
             TextButton(close) { Text("收起") }
-            TextButton(share) { Text("分享") }
+            Text("正在播放", style = MaterialTheme.typography.titleSmall, color = Muted)
+            IconButton(share) { Icon(Icons.Filled.Share, "分享") }
         }
         if (showLyrics) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(12.dp), state = lyricsState,
                 verticalArrangement = Arrangement.spacedBy(15.dp)) {
                 if (engine.lyrics.isEmpty()) item { Text(engine.lyricMessage) }
                 itemsIndexed(engine.lyrics) { index, line ->
-                    Text(line.text, color = if (active == index) Rust else Ink,
+                    Text(line.text, color = if (active == index) Pine else Muted,
                         fontSize = if (active == index) 22.sp else 16.sp)
                 }
             }
@@ -389,14 +497,20 @@ private fun FullPlayer(engine: MusicEngine, song: Song, close: () -> Unit, queue
                     }
                 )
             }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            if (!showLyrics) Cover(song, 200)
-            Text(song.title, fontSize = 25.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(song.artist + " · " + song.sourceName)
+            if (!showLyrics) {
+                BoxWithConstraints(contentAlignment = Alignment.Center) {
+                    Cover(song, ((maxWidth.value.coerceAtMost(244f) * .9f).toInt()))
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+            Text(song.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(song.artist + " · " + song.sourceName, color = Muted, style = MaterialTheme.typography.bodyMedium)
             if (!showLyrics && active >= 0) {
-                Text(engine.lyrics[active].text, color = Rust, maxLines = 1)
+                Text(engine.lyrics[active].text, color = Pine, maxLines = 1)
                 engine.lyrics.getOrNull(active + 1)?.let { Text(it.text, maxLines = 1) }
             }
-            Text("上划下一首 · 下划上一首", style = MaterialTheme.typography.bodySmall)
+            if (!showLyrics) Text("上划下一首 · 下划上一首", color = Muted, style = MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
             TextButton(favorite) { Text(if (engine.personal.isMarked("favorite", song)) "★ 已收藏" else "☆ 收藏") }
@@ -407,11 +521,21 @@ private fun FullPlayer(engine: MusicEngine, song: Song, close: () -> Unit, queue
         Slider(value = seek ?: engine.position.toFloat(), onValueChange = { seek = it },
             onValueChangeFinished = { seek?.let { engine.seek(it.toLong()) }; seek = null },
             valueRange = 0f..engine.duration.toFloat().coerceAtLeast(1f), enabled = !engine.loading && engine.duration > 0)
-        Text(clock(engine.position) + "  /  " + clock(engine.duration))
-        if (engine.message.isNotBlank()) Text(engine.message, color = Rust)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(clock(engine.position), color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text(clock(engine.duration), color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        if (engine.message.isNotBlank()) Text(engine.message, color = Pine, style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ engine.step(-1) }) { Icon(painterResource(android.R.drawable.ic_media_previous), "上一首") }
+            FilledIconButton(engine::toggle, Modifier.padding(horizontal = 12.dp).size(56.dp)) {
+                PlayControlIcon(engine.playing || engine.loading)
+            }
+            IconButton({ engine.step(1) }) { Icon(painterResource(android.R.drawable.ic_media_next), "下一首") }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton({ showLyrics = !showLyrics }) { Text(if (showLyrics) "封面" else "歌词") }
-            FilledTonalButton(engine::toggle) { Text(if (engine.playing || engine.loading) "暂停" else "播放") }
             TextButton(queue) { Text("此刻歌单") }
         }
     }

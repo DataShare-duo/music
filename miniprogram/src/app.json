@@ -12,9 +12,9 @@
   ],
   "window": {
     "navigationBarTitleText": "听见 · 音乐空间",
-    "navigationBarBackgroundColor": "#fbf8f3",
+    "navigationBarBackgroundColor": "#f8f9fa",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#fbf8f3"
+    "backgroundColor": "#f8f9fa"
   },
   "requiredBackgroundModes": ["audio"],
   "sitemapLocation": "sitemap.json",

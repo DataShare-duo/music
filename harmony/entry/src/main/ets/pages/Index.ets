@@ -8,10 +8,13 @@ import { promptAction } from '@kit.ArkUI';
 import { Catalog, HistoryItem, HistoryOp, Lyric, ORIGIN, ProviderProgress, Song, SongData, describe } from '../music/Api';
 import { MusicView, music } from '../music/Music';
 
-const PAPER: string = '#FBF8F3';
-const RUST: string = '#963F26';
-const INK: string = '#302624';
-const WARM: string = '#F0DFD0';
+const PAPER: string = '#F8F9FA';
+const PINE: string = '#28624E';
+const INK: string = '#2C3430';
+const SAGE: string = '#EDF4EF';
+const MUTED: string = '#56675D';
+const LINE: string = '#E1E8DF';
+const SURFACE: string = '#FFFFFF';
 const MOODS: string[][] = [['华语流行', '抖音热歌', '民谣'], ['治愈', '轻音乐', '经典华语']];
 
 @Entry
@@ -92,6 +95,7 @@ struct Index {
     this.stopPoll();
     this.screen = screen;
     this.notice = '';
+    this.waiting = false;
     if (screen === 'player') return;
     if (screen === 'mine') { void this.attempt(() => music.loadProfile()); return; }
     if (screen === 'home' || screen === 'search') {
@@ -130,7 +134,7 @@ struct Index {
     }).finally(() => {
       if (ticket !== this.generation) return;
       this.waiting = false;
-      const delay = this.result?.refreshing || (this.result?.verification_pending ?? 0) > 0 ? 3000 : 60000;
+      const delay = this.result?.refreshing ? 3000 : 60000;
       this.polling = setTimeout(() => this.load(true), delay);
     });
   }
@@ -251,21 +255,24 @@ struct Index {
   @Builder
   cover(song: Song, size: number) {
     Stack() {
-      Text('♪').fontSize(size / 3).fontColor(RUST);
+      Text('♪').fontSize(size / 3).fontColor(PINE);
       if (song.cover_url) Image(song.cover_url).width('100%').height('100%').objectFit(ImageFit.Cover);
-    }.width(size).height(size).backgroundColor(WARM).borderRadius(12).clip(true);
+    }.width(size).height(size).backgroundColor(SAGE).borderRadius(size > 100 ? 22 : 10).clip(true);
   }
 
   @Builder
   songRow(song: Song, queue: Song[]) {
     Row({ space: 9 }) {
-      this.cover(song, 46);
+      this.cover(song, 44);
       Column({ space: 4 }) {
-        Text(song.title).fontSize(16).fontColor(INK).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-        Text(song.artist + ' · ' + song.sourceName()).fontSize(12).fontColor('#695850').maxLines(1);
+        Text(song.title).fontSize(15).fontWeight(FontWeight.Medium).fontColor(INK).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        Text(song.artist + ' · ' + song.sourceName()).fontSize(12).fontColor(MUTED).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
       }.layoutWeight(1).alignItems(HorizontalAlign.Start);
-      Text(this.view.current?.key() === song.key() ? '♫' : '▶').fontColor(RUST);
-    }.width('100%').padding(6).borderRadius(10).backgroundColor(this.view.current?.key() === song.key() ? WARM : PAPER)
+      Text('▶').fontSize(15).fontColor(PINE);
+    }.width('100%').padding({ left: 10, right: 13, top: 9, bottom: 9 }).borderRadius(14)
+      .border({ width: 1, color: LINE }).backgroundColor(this.view.current?.key() === song.key() ? SAGE : SURFACE)
       .onClick(() => {
         if (this.showQueue) {
           if (this.view.current?.key() !== song.key()) void music.play(song, queue);
@@ -275,60 +282,84 @@ struct Index {
   }
 
   @Builder
+  moodChoices(title: string) {
+    Text(title).fontSize(17).fontWeight(FontWeight.Medium).fontColor(INK);
+    ForEach(MOODS, (row: string[]) => {
+      Row({ space: 6 }) {
+        ForEach(row, (mood: string) => {
+          Button(mood).layoutWeight(1).height(40).fontSize(13).fontColor(PINE).backgroundColor(SAGE)
+            .onClick(() => this.search(mood));
+        }, (mood: string) => mood);
+      }.width('100%');
+    }, (row: string[]) => row[0]);
+  }
+
+  @Builder
   browser() {
     Scroll() {
       Column({ space: 12 }) {
         if (this.screen === 'home') {
-          Column({ space: 14 }) {
-            Text('给生活留一点音乐的时间').fontSize(29).fontWeight(FontWeight.Bold).fontColor(Color.White);
-            Button('随心听一首').backgroundColor(PAPER).fontColor(RUST).enabled(this.songs.length > 0)
-              .onClick(() => this.play(this.songs[Math.floor(Math.random() * this.songs.length)], this.songs));
-          }.width('100%').alignItems(HorizontalAlign.Start).padding(20).backgroundColor(RUST).borderRadius(23);
-          ForEach(MOODS, (row: string[]) => {
-            Row({ space: 6 }) {
-              ForEach(row, (mood: string) => {
-                Button(mood).fontColor(RUST).backgroundColor(WARM).onClick(() => this.search(mood));
-              }, (mood: string) => mood);
-            }.width('100%');
-          }, (row: string[]) => row[0]);
+          Row({ space: 10 }) {
+            Column({ space: 9 }) {
+              Text('发现好音乐').fontSize(27).fontWeight(FontWeight.Bold).fontColor(PINE);
+              Text('酷我 · 网易云 · 酷狗').fontSize(13).fontColor(MUTED);
+              Button('▶  随心听').backgroundColor(PINE).enabled(this.songs.length > 0)
+                .onClick(() => this.play(this.songs[Math.floor(Math.random() * this.songs.length)], this.songs));
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start);
+            Text('♫').fontSize(33).fontColor(SAGE).textAlign(TextAlign.Center)
+              .width(72).height(72).backgroundColor(PINE).borderRadius(24);
+          }.width('100%').padding(20).borderRadius(20).backgroundColor(SAGE)
+            .linearGradient({ angle: 125, colors: [[SAGE, 0], ['#E3EDDF', 1]] });
+          Button('按歌名或歌手搜索').width('100%').height(43).fontColor(PINE).backgroundColor(SURFACE)
+            .border({ width: 1, color: LINE }).onClick(() => this.navigate('search'));
+          this.moodChoices('此刻想听什么');
           Row({ space: 6 }) {
-            Text('发现好音乐').fontSize(22).fontWeight(FontWeight.Medium).layoutWeight(1);
-            Button('换一批').fontColor(RUST).backgroundColor(WARM).onClick(() => this.load(false, true));
-            Button('分享首页').fontColor(RUST).backgroundColor(WARM).onClick(() => void this.attempt(() => this.share(ORIGIN)));
+            Text('为你推荐').fontSize(20).fontWeight(FontWeight.Bold).fontColor(INK).layoutWeight(1);
+            Button('换一批').fontColor(PINE).backgroundColor(SAGE).enabled(!this.waiting).onClick(() => this.load(false, true));
           }.width('100%');
+          if (!this.searched && !this.view.profile.search.items.length) this.moodChoices('从这里开始听');
         } else {
+          Text('搜索歌曲').fontSize(25).fontWeight(FontWeight.Bold).fontColor(INK);
           Row({ space: 8 }) {
-            TextInput({ text: this.query, placeholder: '歌名或歌手' }).layoutWeight(1)
-              .maxLength(100).onChange((value: string) => this.query = value).onSubmit(() => this.search(this.query));
-            Button('搜索').backgroundColor(RUST).onClick(() => this.search(this.query));
+            TextInput({ text: this.query, placeholder: '输入歌名或歌手' }).layoutWeight(1).height(46)
+              .backgroundColor(SURFACE).fontColor(INK).border({ width: 1, color: LINE }).borderRadius(14)
+              .enterKeyType(EnterKeyType.Search).maxLength(100).onChange((value: string) => this.query = value)
+              .onSubmit(() => this.search(this.query));
+            Button('搜索').height(43).backgroundColor(PINE).enabled(this.query.trim().length > 0)
+              .onClick(() => this.search(this.query));
           }.width('100%');
-          if (this.view.profile.search.items.length) {
-            Button('清空搜索历史').fontColor(RUST).backgroundColor(WARM)
+          if (!this.searched && this.view.profile.search.items.length) {
+            Button('清空搜索历史').fontColor(PINE).backgroundColor(SAGE)
               .onClick(() => void this.attempt(() => music.record('search', new HistoryOp('clear'))));
             ForEach(this.view.profile.search.items, (entry: HistoryItem) => {
               Row() {
                 Text(entry.query ?? '').layoutWeight(1).onClick(() => this.search(entry.query ?? ''));
-                Button('删除').fontColor(RUST).backgroundColor(WARM)
+                Button('删除').fontColor(PINE).backgroundColor(SAGE)
                   .onClick(() => void this.attempt(() => music.record('search', new HistoryOp('remove', entry.key))));
               }.width('100%');
             }, (entry: HistoryItem) => entry.key);
           }
+          if (this.searched) Text('搜索结果 · ' + this.songs.length + ' 首').fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK);
           if (this.result?.search_sources) {
             Text(this.result.search_sources.map((source: ProviderProgress) => source.name +
-              (source.status === 'pending' ? '验证中' : source.status === 'error' ? '暂不可用' : ' ' + source.count)).join('  '))
-              .fontSize(13).fontColor('#695850');
+              (source.status === 'pending' ? '搜索中' : source.status === 'error' ? '暂不可用' : ' ' + source.count)).join('  '))
+              .fontSize(12).fontColor(MUTED);
           }
         }
-        if (this.waiting || (this.result?.verification_pending ?? 0) > 0) {
-          Row({ space: 8 }) { LoadingProgress().width(21).height(21).color(RUST); Text('正在验证完整音源').fontSize(13); }
+        if (this.waiting || this.result?.refreshing) {
+          Row({ space: 8 }) {
+            LoadingProgress().width(21).height(21).color(PINE);
+            Text(this.screen === 'search' ? '正在搜索歌曲' : '正在准备推荐').fontSize(13).fontColor(MUTED);
+          }
         }
         if (this.notice) {
-          Text(this.notice).fontColor(RUST);
+          Text(this.notice).fontColor(PINE);
           Button('重试').onClick(() => this.load(false));
         }
         ForEach(this.songs, (song: Song) => { this.songRow(song, this.songs); }, (song: Song) => song.key());
         if (this.screen === 'search' && this.searched) {
-          if (!this.songs.length && !this.waiting) Text(this.result?.message || '暂无已验证歌曲');
+          if (!this.songs.length && !this.waiting && !this.result?.refreshing && !this.notice)
+            Text(this.result?.message || '未找到匹配的歌曲').fontColor(MUTED);
           Row({ space: 12 }) {
             Button('上一页').enabled(this.page > 1 && !this.waiting).onClick(() => { this.page--; this.load(false); });
             Text('第 ' + this.page + ' 页');
@@ -336,7 +367,7 @@ struct Index {
               .onClick(() => { this.page++; this.load(false); });
           }.width('100%').justifyContent(FlexAlign.Center);
         }
-        if (this.screen === 'home') Text('作者 · DataShare').fontSize(13).fontColor(RUST);
+        if (this.screen === 'home') Text('作者 · DataShare').fontSize(13).fontColor(PINE);
       }.width('100%').padding({ bottom: 12 }).alignItems(HorizontalAlign.Start);
     }.layoutWeight(1).scrollBar(BarState.Off);
   }
@@ -362,12 +393,12 @@ struct Index {
         if (this.authMode === 'recover') TextInput({ text: this.recovery, placeholder: '恢复码' }).maxLength(32)
           .type(InputType.Password).onChange((value: string) => this.recovery = value);
         Button(this.authMode === 'register' ? '发送验证码' : this.authMode === 'recover' ? '重置密码' : '登录')
-          .backgroundColor(RUST).enabled(!this.busy && this.email.includes('@') && this.password.length >= 12)
+          .backgroundColor(PINE).enabled(!this.busy && this.email.includes('@') && this.password.length >= 12)
           .onClick(() => this.submit());
         Row({ space: 8 }) {
-          Button(this.authMode === 'login' ? '邮箱注册' : '返回登录').fontColor(RUST).backgroundColor(WARM)
+          Button(this.authMode === 'login' ? '邮箱注册' : '返回登录').fontColor(PINE).backgroundColor(SAGE)
             .onClick(() => this.authMode = this.authMode === 'login' ? 'register' : 'login');
-          Button('找回密码').fontColor(RUST).backgroundColor(WARM).onClick(() => this.authMode = 'recover');
+          Button('找回密码').fontColor(PINE).backgroundColor(SAGE).onClick(() => this.authMode = 'recover');
         }
       }
     }.width('100%').alignItems(HorizontalAlign.Start);
@@ -377,21 +408,21 @@ struct Index {
   personal() {
     Scroll() {
       Column({ space: 12 }) {
-        Text('我的音乐空间').fontSize(26).fontWeight(FontWeight.Bold);
+        Text('我的音乐空间').fontSize(25).fontWeight(FontWeight.Bold).fontColor(INK);
         if (!this.view.email) this.authForm();
         else {
           Row({ space: 7 }) {
             if (this.view.avatar) Image(this.view.avatar).width(44).height(44).borderRadius(22).objectFit(ImageFit.Cover);
-            Text(this.view.email).maxLines(1).layoutWeight(1);
-            Button('头像').fontColor(RUST).backgroundColor(WARM).onClick(() => void this.attempt(() => this.pickAvatar()));
-            Button('退出').fontColor(RUST).backgroundColor(WARM).onClick(() => void this.attempt(() => music.logout()));
-          }.width('100%');
+            Text(this.view.email).maxLines(1).layoutWeight(1).fontColor(INK).textOverflow({ overflow: TextOverflow.Ellipsis });
+            Button('头像').fontColor(PINE).backgroundColor(SAGE).onClick(() => void this.attempt(() => this.pickAvatar()));
+            Button('退出').fontColor(PINE).backgroundColor(SAGE).onClick(() => void this.attempt(() => music.logout()));
+          }.width('100%').padding(12).borderRadius(14).backgroundColor(SURFACE).border({ width: 1, color: LINE });
           Row({ space: 6 }) {
-            Button('最近播放').backgroundColor(this.tab === 'recent' ? RUST : '#936148')
+            Button('最近播放').fontColor(this.tab === 'recent' ? SURFACE : PINE).backgroundColor(this.tab === 'recent' ? PINE : SAGE)
               .onClick(() => { this.tab = 'recent'; this.personalPage = 0; });
-            Button('喜欢').backgroundColor(this.tab === 'like' ? RUST : '#936148')
+            Button('喜欢').fontColor(this.tab === 'like' ? SURFACE : PINE).backgroundColor(this.tab === 'like' ? PINE : SAGE)
               .onClick(() => { this.tab = 'like'; this.personalPage = 0; });
-            Button('收藏').backgroundColor(this.tab === 'favorite' ? RUST : '#936148')
+            Button('收藏').fontColor(this.tab === 'favorite' ? SURFACE : PINE).backgroundColor(this.tab === 'favorite' ? PINE : SAGE)
               .onClick(() => { this.tab = 'favorite'; this.personalPage = 0; });
           };
           ForEach(this.personalEntries().slice(this.personalPage * 20, (this.personalPage + 1) * 20), (entry: HistoryItem) => {
@@ -400,7 +431,7 @@ struct Index {
                 this.songRow(new Song(entry.song), this.personalEntries().filter((item: HistoryItem) => item.song !== undefined)
                   .map((item: HistoryItem) => new Song(item.song as SongData)));
               }.layoutWeight(1);
-              Button(this.tab === 'recent' ? '删除' : '取消').fontColor(RUST).backgroundColor(WARM).onClick(() => {
+              Button(this.tab === 'recent' ? '删除' : '取消').fontColor(PINE).backgroundColor(SAGE).onClick(() => {
                 if (this.tab === 'recent') void this.attempt(() => music.record('recent', new HistoryOp('remove', entry.key)));
                 else if (entry.song) void this.attempt(() => music.mark(this.tab, new Song(entry.song as SongData), false));
               });
@@ -411,7 +442,7 @@ struct Index {
             Button('下一页').enabled((this.personalPage + 1) * 20 < this.personalEntries().length)
               .onClick(() => this.personalPage++);
             if (this.tab === 'recent' && this.personalEntries().length) {
-              Button('清空记录').fontColor(RUST).backgroundColor(WARM).onClick(() => {
+              Button('清空记录').fontColor(PINE).backgroundColor(SAGE).onClick(() => {
                 AlertDialog.show({ title: '清空最近播放？', message: '此操作会同步到其他设备',
                   primaryButton: { value: '取消', action: () => {} },
                   secondaryButton: { value: '清空', action: () => {
@@ -422,8 +453,8 @@ struct Index {
             }
           }
         }
-        if (this.notice) Text(this.notice).fontColor(RUST);
-        Button('服务检查与播放事件').fontColor(RUST).backgroundColor(WARM).onClick(() => this.navigate('diagnostics'));
+        if (this.notice) Text(this.notice).fontColor(PINE);
+        Button('服务检查与播放事件').fontColor(PINE).backgroundColor(SAGE).onClick(() => this.navigate('diagnostics'));
         Text('关于听见 · DataShare').fontSize(15);
         Text('仅供个人非商业使用').fontSize(13);
       }.width('100%').alignItems(HorizontalAlign.Start);
@@ -458,9 +489,11 @@ struct Index {
   player(song: Song) {
     Column({ space: 8 }) {
       Row() {
-        Button('收起').fontColor(RUST).backgroundColor(WARM).onClick(() => this.navigate(this.beforePlayer));
+        Button('收起').fontColor(PINE).backgroundColor(SAGE).onClick(() => this.navigate(this.beforePlayer));
         Blank();
-        Button('分享').fontColor(RUST).backgroundColor(WARM).onClick(() => void this.attempt(() => this.share(song.share())));
+        Text('正在播放').fontSize(14).fontColor(MUTED);
+        Blank();
+        Button('分享').fontColor(PINE).backgroundColor(SAGE).onClick(() => void this.attempt(() => this.share(song.share())));
       }.width('100%');
       if (this.showLyrics) {
         List({ scroller: this.lyricScroller, space: 15 }) {
@@ -468,7 +501,7 @@ struct Index {
           ForEach(this.view.lyrics, (lyric: Lyric, index: number) => {
             ListItem() {
               Text(lyric.text).fontSize(index === this.currentLyric() ? 22 : 16)
-                .fontColor(index === this.currentLyric() ? RUST : INK);
+                .fontColor(index === this.currentLyric() ? PINE : INK);
             }
           });
         }.layoutWeight(1).width('100%').onTouch((event: TouchEvent) => {
@@ -477,13 +510,13 @@ struct Index {
       }
       Column({ space: 5 }) {
         if (!this.showLyrics) this.cover(song, 200);
-        Text(song.title).fontSize(24).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis });
-        Text(song.artist + ' · ' + song.sourceName());
+        Text(song.title).fontSize(25).fontWeight(FontWeight.Bold).fontColor(INK).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis });
+        Text(song.artist + ' · ' + song.sourceName()).fontSize(14).fontColor(MUTED);
         if (!this.showLyrics && this.currentLyric() >= 0) {
-          Text(this.view.lyrics[this.currentLyric()].text).fontColor(RUST).maxLines(1);
+          Text(this.view.lyrics[this.currentLyric()].text).fontColor(PINE).maxLines(1);
           if (this.currentLyric() + 1 < this.view.lyrics.length) Text(this.view.lyrics[this.currentLyric() + 1].text).maxLines(1);
         }
-        Text('上划下一首 · 下划上一首').fontSize(12).fontColor('#695850');
+        if (!this.showLyrics) Text('上划下一首 · 下划上一首').fontSize(12).fontColor(MUTED);
       }.width('100%').translate({ y: this.drag }).gesture(
         PanGesture({ direction: PanDirection.Vertical, fingers: 1, distance: 12 })
           .onActionStart(() => this.swipeStarted = Date.now())
@@ -499,27 +532,37 @@ struct Index {
           .onActionCancel(() => this.getUIContext().animateTo({ duration: 180 }, () => this.drag = 0))
       );
       Row({ space: 6 }) {
-        Button(music.marked('favorite', song) ? '★ 已收藏' : '☆ 收藏').fontColor(RUST).backgroundColor(WARM)
+        Button(music.marked('favorite', song) ? '★ 已收藏' : '☆ 收藏').fontColor(PINE).backgroundColor(SAGE)
           .onClick(() => this.editMark('favorite', song));
-        Button(music.marked('like', song) ? '♥ 已喜欢' : '♡ 喜欢').fontColor(RUST).backgroundColor(WARM)
+        Button(music.marked('like', song) ? '♥ 已喜欢' : '♡ 喜欢').fontColor(PINE).backgroundColor(SAGE)
           .onClick(() => this.editMark('like', song));
-        Button('复制链接').fontColor(RUST).backgroundColor(WARM)
+        Button('复制链接').fontColor(PINE).backgroundColor(SAGE)
           .onClick(() => void this.attempt(() => this.copy(song.share())));
       };
       Slider({ value: this.view.position, min: 0, max: Math.max(1, this.view.duration), step: 1000 })
+        .selectedColor(PINE).trackColor(LINE).blockColor(PINE)
         .enabled(!this.view.loading && this.view.duration > 0)
         .onChange((value: number, mode: SliderChangeMode) => {
           if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) music.seek(value);
         });
-      Text(this.clock(this.view.position) + ' / ' + this.clock(this.view.duration));
-      if (this.view.message) Text(this.view.message).fontColor(RUST);
-      Row({ space: 8 }) {
-        Button(this.showLyrics ? '封面' : '歌词').fontColor(RUST).backgroundColor(WARM)
+      Row() {
+        Text(this.clock(this.view.position)).fontSize(12).fontColor(MUTED);
+        Blank();
+        Text(this.clock(this.view.duration)).fontSize(12).fontColor(MUTED);
+      }.width('100%');
+      if (this.view.message) Text(this.view.message).fontSize(13).fontColor(PINE);
+      Row({ space: 12 }) {
+        Button('上一首').fontColor(PINE).backgroundColor(SAGE).onClick(() => void music.step(-1));
+        Button(this.view.playing || this.view.loading ? '❚❚' : '▶').width(54).height(54).backgroundColor(PINE)
+          .accessibilityText(this.view.playing || this.view.loading ? '暂停' : '播放').onClick(() => void music.toggle());
+        Button('下一首').fontColor(PINE).backgroundColor(SAGE).onClick(() => void music.step(1));
+      }.width('100%').justifyContent(FlexAlign.Center);
+      Row() {
+        Button(this.showLyrics ? '封面' : '歌词').fontColor(PINE).backgroundColor(SAGE)
           .onClick(() => { this.showLyrics = !this.showLyrics; this.nextFollow = 0; this.observePlayer(); });
-        Button(this.view.playing || this.view.loading ? '暂停' : '播放').backgroundColor(RUST)
-          .onClick(() => void music.toggle());
-        Button('此刻歌单').fontColor(RUST).backgroundColor(WARM).onClick(() => this.showQueue = true);
-      };
+        Blank();
+        Button('此刻歌单').fontColor(PINE).backgroundColor(SAGE).onClick(() => this.showQueue = true);
+      }.width('100%');
     }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center);
   }
 
@@ -527,30 +570,44 @@ struct Index {
   miniPlayer(song: Song) {
     Column() {
       Progress({ value: this.view.position, total: Math.max(1, this.view.duration), type: ProgressType.Linear })
-        .color(RUST).width('100%');
+        .color(PINE).width('100%');
       Row({ space: 6 }) {
         this.cover(song, 42);
-        Column() {
-          Text(song.title).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(song.sourceName()).fontSize(12);
+        Column({ space: 3 }) {
+          Text(song.title).fontSize(14).fontColor(INK).fontWeight(FontWeight.Medium).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          Text(this.view.message || song.sourceName()).fontSize(12).fontColor(MUTED).maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
         }.alignItems(HorizontalAlign.Start).layoutWeight(1).onClick(() => this.fullPlayer());
-        Button('上一首').fontSize(13).fontColor(RUST).backgroundColor(WARM).onClick(() => void music.step(-1));
-        Button(this.view.playing || this.view.loading ? '暂停' : '播放').fontSize(13).backgroundColor(RUST)
-          .onClick(() => void music.toggle());
-        Button('下一首').fontSize(13).fontColor(RUST).backgroundColor(WARM).onClick(() => void music.step(1));
-      }.width('100%').padding({ top: 3, bottom: 3 });
-    }.width('100%');
+        Button('‹').width(38).height(40).fontSize(24).fontColor(PINE).backgroundColor(SAGE)
+          .accessibilityText('上一首').onClick(() => void music.step(-1));
+        Button(this.view.playing || this.view.loading ? '❚❚' : '▶').width(42).height(42).fontSize(15).backgroundColor(PINE)
+          .accessibilityText(this.view.playing || this.view.loading ? '暂停' : '播放').onClick(() => void music.toggle());
+        Button('›').width(38).height(40).fontSize(24).fontColor(PINE).backgroundColor(SAGE)
+          .accessibilityText('下一首').onClick(() => void music.step(1));
+      }.width('100%').padding({ left: 11, right: 11, top: 6, bottom: 6 });
+    }.width('100%').backgroundColor(SURFACE).borderRadius(13).clip(true);
+  }
+
+  @Builder
+  navigationTab(label: string, destination: string, selected: boolean) {
+    Button(label).layoutWeight(1).height(43).fontSize(15)
+      .fontWeight(selected ? FontWeight.Bold : FontWeight.Medium).fontColor(selected ? PINE : MUTED)
+      .backgroundColor(selected ? SAGE : SURFACE).onClick(() => {
+        if (this.screen !== destination) this.navigate(destination);
+      });
   }
 
   build() {
     Stack() {
       Column({ space: 8 }) {
         if (this.screen !== 'player') Row({ space: 6 }) {
-          Button('听见').fontSize(24).fontColor(RUST).backgroundColor(PAPER).onClick(() => this.navigate('home'));
+          Image($r('app.media.listen_icon')).width(34).height(34);
+          Text('听见').fontSize(23).fontWeight(FontWeight.Bold).fontColor(INK);
           Blank();
-          Button('搜索').fontColor(RUST).backgroundColor(WARM).onClick(() => this.navigate('search'));
-          Button('我的').fontColor(RUST).backgroundColor(WARM).onClick(() => this.navigate('mine'));
-        }.width('100%');
+          if (this.screen === 'home') Button('分享首页').fontSize(13).fontColor(PINE).backgroundColor(SAGE)
+            .onClick(() => void this.attempt(() => this.share(ORIGIN)));
+        }.width('100%').height(52);
         if (this.screen === 'home' || this.screen === 'search') this.browser();
         if (this.screen === 'mine') this.personal();
         if (this.screen === 'diagnostics') this.diagnostics();
@@ -560,20 +617,27 @@ struct Index {
             this.cover(this.view.shared, 150);
             Text(this.view.shared.title).fontSize(24);
             Text(this.view.shared.artist);
-            Button('验证并播放').backgroundColor(RUST).onClick(() => {
+            Button('验证并播放').backgroundColor(PINE).onClick(() => {
               if (this.view.shared) this.play(this.view.shared, [this.view.shared]);
             });
             Text(this.view.message);
           }.layoutWeight(1).width('100%');
         }
-        if (this.screen !== 'player' && this.view.current) this.miniPlayer(this.view.current);
-      }.width('100%').height('100%').padding(14);
+        if (this.screen !== 'player') {
+          if (this.view.current) this.miniPlayer(this.view.current);
+          Row({ space: 7 }) {
+            this.navigationTab('发现', 'home', this.screen === 'home');
+            this.navigationTab('搜索', 'search', this.screen === 'search');
+            this.navigationTab('我的', 'mine', this.screen === 'mine' || this.screen === 'diagnostics');
+          }.width('100%').padding(5).backgroundColor(SURFACE).borderRadius(15).border({ width: 1, color: LINE });
+        }
+      }.width('100%').height('100%').padding({ left: 17, right: 17, top: 8, bottom: 8 });
       if (this.showQueue || this.view.recovery) {
         Column({ space: 13 }) {
           if (this.view.recovery) {
             Text('保存恢复码').fontSize(23);
             Text('此码用于重置密码，请妥善保存');
-            Text(this.view.recovery).copyOption(CopyOptions.InApp).fontColor(RUST);
+            Text(this.view.recovery).copyOption(CopyOptions.InApp).fontColor(PINE);
             Row({ space: 8 }) {
               Button('复制恢复码').onClick(() => void this.attempt(() => this.copy(this.view.recovery)));
               Button('已保存').onClick(() => this.view.recovery = '');
@@ -587,7 +651,7 @@ struct Index {
             }.height(250).width('100%');
             Button('关闭').onClick(() => this.showQueue = false);
           }
-        }.padding(20).borderRadius(16).width('90%').backgroundColor(Color.White).shadow({ radius: 18, color: '#806954' });
+        }.padding(20).borderRadius(16).width('90%').backgroundColor(SURFACE).shadow({ radius: 18, color: '#193C30' });
       }
     }.alignContent(Alignment.Center).width('100%').height('100%').backgroundColor(PAPER);
   }

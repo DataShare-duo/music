@@ -221,7 +221,8 @@ export class MusicApi {
       const response = await request.request(endpoint, {
         method: data ? http.RequestMethod.POST : http.RequestMethod.GET,
         header: headers, extraData: data ? JSON.stringify(data) : undefined,
-        connectTimeout: 10000, readTimeout: 20000, expectDataType: http.HttpDataType.STRING
+        connectTimeout: 10000, readTimeout: path.startsWith('/songs/') && path.endsWith('/playbacks') ? 40000 : 20000,
+        expectDataType: http.HttpDataType.STRING
       });
       const body = typeof response.result === 'string' ? response.result : '{}';
       if (response.responseCode < 200 || response.responseCode > 299) {

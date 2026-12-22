@@ -2,37 +2,37 @@
 import { onMounted, ref } from 'vue'
 import { Download, Monitor, Smartphone, TabletSmartphone } from 'lucide-vue-next'
 
-const release = 'https://github.com/DataShare-duo/music/releases/download/v0.2.1'
+const release = 'https://github.com/DataShare-duo/music/releases/download/v0.2.2'
 const clients = [
   {
     title: 'Windows 桌面端',
     icon: Monitor,
-    version: 'v0.2.1',
+    version: 'v0.2.2',
     system: 'Windows 11 x64',
     detail: '需要安装 Microsoft Edge WebView2 Runtime',
-    file: 'Tingjian-Windows-x64-v0.2.1.exe',
+    file: 'Tingjian-Windows-x64-v0.2.2.exe',
     format: 'EXE',
     size: '79.3 MiB',
   },
   {
     title: '安卓端',
     icon: Smartphone,
-    version: 'v1.0.1',
+    version: 'v1.0.2',
     system: 'Android 8.0 及以上',
     detail: '已签名测试包，也适用于支持 APK 的华为设备',
-    file: 'Tingjian-Android-v1.0.1-test.apk',
+    file: 'Tingjian-Android-v1.0.2-test.apk',
     format: 'APK',
-    size: '12.9 MiB',
+    size: '约 13 MiB',
   },
   {
     title: '鸿蒙端',
     icon: TabletSmartphone,
-    version: 'v1.0.1',
+    version: 'v1.0.2',
     system: 'HarmonyOS 5 / 6',
     detail: '测试包需在 DevEco Studio 为测试设备签名后安装',
-    file: 'Tingjian-HarmonyOS-v1.0.1-unsigned.hap',
+    file: 'Tingjian-HarmonyOS-v1.0.2-unsigned.hap',
     format: 'HAP',
-    size: '295 KiB',
+    size: '318 KiB',
   },
 ]
 

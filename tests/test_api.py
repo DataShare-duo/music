@@ -130,8 +130,11 @@ async def song_id(client, service):
     await service.wait_for_idle()
     response = await client.get("/api/search", params={"q": "test", "source": "soda"})
     assert response.json()["items"], response.text
+    id_ = response.json()["items"][0]["id"]
+    await service.enqueue([id_], activate=True)
+    await service.wait_for_idle()
     service.providers.resolutions.clear()
-    return response.json()["items"][0]["id"]
+    return id_
 
 
 async def playback(client, id_, request_id=None):
@@ -140,23 +143,28 @@ async def playback(client, id_, request_id=None):
     )
 
 
-async def test_search_is_background_only_verified_and_cached(system):
+async def test_search_returns_cached_metadata_without_enqueuing_audio(system):
     client, service, providers, _ = system
     first = (await client.get("/api/search", params={"q": "test", "source": "soda"})).json()
     assert first["items"] == [] and first["refreshing"]
     await service.wait_for_idle()
     data = (await client.get("/api/search", params={"q": "test", "source": "soda"})).json()
-    assert len(data["items"]) == data["verification_available"] == 20
-    assert all(t["audio_kind"] == "full" for t in data["items"])
+    assert len(data["items"]) == 20 and not data["refreshing"]
+    assert data["verification_total"] == data["verification_pending"] == 0
+    assert all(t["audio_kind"] == "unknown" for t in data["items"])
     assert "url" not in data["items"][0]
     assert len(providers.searches) == 1
     for params in ({"q": "test", "source": "soda", "page": 2}, {"q": "test", "source": "netease"}):
         await client.get("/api/search", params=params)
     await service.wait_for_idle()
     assert len(providers.searches) == 3
+    await service.scan_due()
+    await service.wait_for_idle()
+    assert not providers.resolutions
     async with service.db.sessions() as db:
         songs = list(await db.scalars(select(Song)))
         assert len(songs) == 60 and all(t.created_at.tzinfo for t in songs)
+        assert {t.verification_state for t in songs} == {"unverified"}
         assert all(
             t.click_count == t.listen_count == 0 for t in await db.scalars(select(SongStats))
         )
@@ -258,14 +266,26 @@ async def test_duplicate_click_concurrency_and_each_new_session_resolves(system)
         assert (await db.get(SongStats, id_)).click_count == 2
 
 
-async def test_missing_or_unverified_song_rejected(system):
-    client, service, _, _ = system
-    id_ = (await service.upsert_tracks([Track("soda", "pending", "待验证", duration=90)]))[0]
-    assert (await playback(client, id_)).json()["error"]["code"] == "full_audio_unavailable"
-    assert (await playback(client, 99999)).status_code in (404, 409)
+async def test_first_play_resolves_search_results_for_browser_and_native(system):
+    client, service, providers, _ = system
+    path = "/api/search?q=test"
+    await client.get(path)
+    await service.wait_for_idle()
+    rows = (await client.get(path)).json()["items"]
+    assert len(rows) > 2 and not providers.resolutions
+    assert all(row["audio_kind"] == "unknown" for row in rows)
+    for prefix, song in zip(("/api", "/api/miniprogram"), rows, strict=False):
+        response = await client.post(
+            f"{prefix}/songs/{song['id']}/playbacks",
+            json={"client_request_id": str(uuid4())},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["audio_kind"] == "full"
+    assert len(providers.resolutions) == 2
+    assert (await playback(client, 99999)).status_code == 409
 
 
-async def test_resolve_failure_hides_song_and_preserves_statistics(system):
+async def test_resolve_failure_preserves_search_result_and_statistics(system):
     client, service, providers, _ = system
     id_ = await song_id(client, service)
     providers.resolve_error = True
@@ -277,12 +297,13 @@ async def test_resolve_failure_hides_song_and_preserves_statistics(system):
         assert (await db.get(Song, id_)).verification_state == "unavailable"
         assert (await db.get(SongStats, id_)).click_count == 1
         assert (await db.get(SongStats, id_)).listen_count == 0
-    assert id_ not in [
-        song["id"]
+    assert [
+        (song["id"], song["audio_kind"])
         for song in (
             await client.get("/api/search", params={"q": "test", "source": "soda"})
         ).json()["items"]
-    ]
+        if song["id"] == id_
+    ] == [(id_, "unknown")]
 
 
 async def test_expired_stream_refreshes_once_and_persists_version(system):

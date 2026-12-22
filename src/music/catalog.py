@@ -138,14 +138,23 @@ class CatalogService:
             )
         await self.enqueue(ids)
 
-    async def enqueue(self, ids):
+    async def enqueue(self, ids, *, activate=False):
         if self.closing or not ids:
             return
         async with self.locks.get("verification-queue"):
             room = self.queue.maxsize - self.queue.qsize()
-            if room <= 0:
+            if not activate and room <= 0:
                 return  # Persisted pending rows are picked up on the next refill/scan
             async with self.db.sessions() as db:
+                if activate:
+                    await db.execute(
+                        update(Song)
+                        .where(Song.id.in_(ids), Song.verification_state == "unverified")
+                        .values(verification_state="pending")
+                    )
+                    if room <= 0:
+                        await db.commit()
+                        return
                 songs = list(
                     await db.scalars(
                         select(Song)
@@ -285,7 +294,7 @@ class CatalogService:
             await db.commit()
         exc.song_id, exc.hidden = song_id, True
 
-    async def upsert_tracks(self, tracks, recommended=False):
+    async def upsert_tracks(self, tracks, recommended=False, *, verify=True):
         ids = []
         async with self.db.sessions() as db:
             for track in tracks:
@@ -296,10 +305,14 @@ class CatalogService:
                 ):
                     continue
                 values = asdict(track)
-                values.update(recommended=recommended, updated_at=now())
+                values["updated_at"] = now()
                 dialect = self.db.engine.dialect.name
                 insert_fn = mysql_insert if dialect == "mysql" else sqlite_insert
-                statement = insert_fn(Song).values(**values)
+                statement = insert_fn(Song).values(
+                    **values,
+                    recommended=recommended,
+                    verification_state="pending" if verify else "unverified",
+                )
                 if dialect == "mysql":
                     changes = {
                         key: getattr(statement.inserted, key)
@@ -314,7 +327,7 @@ class CatalogService:
                     changes = {
                         key: getattr(statement.excluded, key)
                         for key in values
-                        if key not in ("recommended", "source", "source_track_id")
+                        if key not in ("source", "source_track_id")
                     }
                     changes["time_storage_mask"] = mark_times(Song, "updated_at")
                     if recommended:
@@ -338,22 +351,23 @@ class CatalogService:
             await db.commit()
         return list(dict.fromkeys(ids))
 
-    async def songs(self, ids=None, home=False):
+    async def songs(self, ids=None, home=False, *, verified_only=True):
+        if ids is not None and not ids:
+            return []
         async with self.db.sessions() as db:
             query = (
-                select(Song, SongStats)
-                .join(SongStats)
-                .where(
-                    Song.source.in_(self.source_names),
+                select(Song, SongStats).join(SongStats).where(Song.source.in_(self.source_names))
+            )
+            if verified_only:
+                query = query.where(
                     Song.verification_state == "available",
                     Song.verified_track.is_not(None),
                     Song.audio_duration > 0,
                 )
-            )
-            if self.restricted_sources:
-                query = query.where(
-                    Song.verified_track["source"].as_string().in_(self.source_names)
-                )
+                if self.restricted_sources:
+                    query = query.where(
+                        Song.verified_track["source"].as_string().in_(self.source_names)
+                    )
             if home:
                 query = (
                     query.where(Song.recommended.is_(True))
@@ -367,13 +381,16 @@ class CatalogService:
             result = []
             for song, stats in (await db.execute(query)).all():
                 view = SongView.model_validate(song)
-                view.cover_url, view.audio_kind = cover(view.cover_url), "full"
-                view.play_source = (song.verified_track or {}).get("source")
-                view.play_source_name = (
-                    SOURCE_NAMES.get(view.play_source, view.play_source)
-                    if view.play_source
-                    else None
-                )
+                view.cover_url = cover(view.cover_url)
+                play_source = (song.verified_track or {}).get("source")
+                if (
+                    song.verification_state == "available"
+                    and song.audio_duration
+                    and play_source in self.source_names
+                ):
+                    view.audio_kind = "full"
+                    view.play_source = play_source
+                    view.play_source_name = SOURCE_NAMES[play_source]
                 for key in ("click_count", "listen_count", "last_clicked_at", "last_listened_at"):
                     setattr(view, key, getattr(stats, key))
                 result.append(view)

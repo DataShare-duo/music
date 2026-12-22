@@ -21,9 +21,7 @@ TRANSIENT_ERRORS = {
 
 
 class FullAudioUnavailable(AppError):
-    def __init__(
-        self, message="当前没有可确认的完整版音频，已暂时隐藏，稍后自动重新检查", retryable=False
-    ):
+    def __init__(self, message="当前没有可播放的完整版音频，可以试试其他音源", retryable=False):
         super().__init__("full_audio_unavailable", message, 409, hidden=True)
         self.retryable = retryable
 
@@ -111,11 +109,9 @@ class FullAudioResolver:
                             if result := await verify(candidate):
                                 return result
         except TimeoutError:
-            raise FullAudioUnavailable(
-                "完整版验证超过时限，已暂时隐藏，冷却后自动重试", retryable=True
-            ) from None
+            raise FullAudioUnavailable("获取音源超时，请稍后重试", retryable=True) from None
         if any(error in TRANSIENT_ERRORS for error in errors):
             raise FullAudioUnavailable(
-                "音乐平台暂时不可用或验证失败，已暂时隐藏，冷却后自动重试", retryable=True
+                "音乐平台暂时无法提供可播放的音频，请稍后重试", retryable=True
             )
         raise FullAudioUnavailable()

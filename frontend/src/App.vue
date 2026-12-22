@@ -64,7 +64,9 @@ const player = usePlayer(),
   playerOpen = ref(false),
   sharing = ref<{ song: Song | null }>(),
   items = computed(() =>
-    (result.value?.items || []).filter((song) => !player.hiddenIds.has(song.id)),
+    (result.value?.items || []).filter(
+      (song) => mode.value === 'search' || !player.hiddenIds.has(song.id),
+    ),
   ),
   featured = computed(() => items.value.slice(0, 4)),
   isCurrent = (s: Song) => player.current?.id === s.id
@@ -80,17 +82,9 @@ if (props.desktop) {
 }
 const browsing = computed(() => mode.value === 'home' || mode.value === 'search')
 const searchBackoff = computed(() => mode.value === 'search' && searchRetryMessage.value)
-const webSearchEmpty = computed(() => {
+const searchEmpty = computed(() => {
   const data = result.value
-  if (!publicWeb || mode.value !== 'search' || !data || data.refreshing || items.value.length)
-    return
-  if (data.verification_total) {
-    const candidates = `已找到 ${data.verification_total} 首候选歌曲`
-    return {
-      title: '当前页暂无通过完整版验证的歌曲',
-      detail: candidates + (data.has_more ? '，可试试下一页' : '，可换个关键词再试'),
-    }
-  }
+  if (mode.value !== 'search' || !data || data.refreshing || items.value.length) return
   if (data.search_sources?.length && data.search_sources.every((item) => item.status === 'error'))
     return { title: '音乐来源暂未返回结果', detail: '请稍后重试' }
   return { title: '未找到匹配的歌曲', detail: '可以试试完整歌名，或在歌名后加上歌手名' }
@@ -190,8 +184,10 @@ async function load(poll = false) {
   try {
     const data = await api<SongList>(path, { signal: controller.signal })
     if (token !== version) return
-    player.restoreVerified(data.items, availabilityRevision)
-    if (mode.value === 'home') player.rememberRecommendations(data.items)
+    if (!searchPage) {
+      player.restoreVerified(data.items, availabilityRevision)
+      player.rememberRecommendations(data.items)
+    }
     result.value = data
   } catch (e) {
     if (token !== version || (e as Error).name === 'AbortError') return
@@ -264,7 +260,14 @@ function play(s: Song) {
 }
 function songSource(song: Song) {
   if (isCurrent(song) && player.session?.play_source_name) return player.session.play_source_name
-  return song.play_source_name || (song.play_source ? sourceNames[song.play_source] : '待确认')
+  return (
+    song.play_source_name ||
+    (song.play_source
+      ? sourceNames[song.play_source]
+      : mode.value === 'search'
+        ? sourceNames[song.source]
+        : '待确认')
+  )
 }
 function shuffle() {
   const s = items.value[Math.floor(Math.random() * items.value.length)]
@@ -457,7 +460,7 @@ onUnmounted(() => {
                   mode === 'home'
                     ? '热门关键词推荐 · 仅展示已验证完整版'
                     : desktop
-                      ? '统一检索酷我、网易云和酷狗 · 仅展示已验证完整版'
+                      ? '统一检索酷我、网易云和酷狗'
                       : '选择音乐来源，找到你想听的版本'
                 }}
               </p>
@@ -548,15 +551,14 @@ onUnmounted(() => {
           <div v-else-if="error" class="notice error" role="alert">
             <AlertCircle :size="16" />{{ error }}<button @click="() => load()">重试</button>
           </div>
-          <div
-            v-else-if="!webSearchEmpty && (result?.message || result?.refreshing)"
-            class="notice"
-          >
+          <div v-else-if="!searchEmpty && (result?.message || result?.refreshing)" class="notice">
             <LoaderCircle v-if="result?.refreshing" class="spin" :size="15" /><AlertCircle
               v-else
               :size="15"
-            />{{ result?.message || '正在后台验证可播放歌曲' }}
-            <span v-if="result?.verification_total" class="verification-progress"
+            />{{
+              result?.message || (mode === 'search' ? '正在搜索歌曲' : '正在后台验证可播放歌曲')
+            }}
+            <span v-if="mode === 'home' && result?.verification_total" class="verification-progress"
               >已验证 {{ result.verification_available || 0 }} /
               {{ result.verification_total }} 首，待验证
               {{ result.verification_pending || 0 }} 首</span
@@ -622,21 +624,25 @@ onUnmounted(() => {
             </div>
             <h3>
               {{
-                webSearchEmpty?.title ??
+                searchEmpty?.title ??
                 (mode === 'search' && !searched
                   ? '输入关键词开始搜索'
                   : result?.refreshing
-                    ? '好音乐正在路上'
+                    ? mode === 'search'
+                      ? '正在搜索歌曲'
+                      : '好音乐正在路上'
                     : '暂未找到可确认完整版的歌曲')
               }}
             </h3>
             <p>
               {{
-                webSearchEmpty?.detail ??
+                searchEmpty?.detail ??
                 (mode === 'search' && !searched
                   ? '输入歌曲名或歌手，点击“搜索”或按 Enter 开始搜索'
                   : result?.refreshing
-                    ? '首次验证需要一点时间，页面会自动更新'
+                    ? mode === 'search'
+                      ? '各来源的结果会陆续显示'
+                      : '首次验证需要一点时间，页面会自动更新'
                     : '系统会定期重新检查可播放歌曲')
               }}
             </p>
@@ -651,7 +657,7 @@ onUnmounted(() => {
           </div>
           <div class="foot">
             <span><Check :size="12" />仅在播放时实时获取音频链接</span
-            ><span>列表时长为歌曲总时长，播放时使用已验证完整版</span>
+            ><span v-if="mode === 'home'">列表时长为歌曲总时长，播放时使用已验证完整版</span>
           </div>
         </section>
         <div class="page-foot">
@@ -670,6 +676,7 @@ onUnmounted(() => {
     <DesktopShare
       v-if="sharing"
       :song="sharing.song"
+      :wide="publicWeb && !sharing.song"
       @close="sharing = undefined"
       @played="openSharedPlayer"
     />
@@ -681,7 +688,7 @@ onUnmounted(() => {
         <p>作者：DataShare</p>
         <p>这是个人使用的轻量音乐空间，基于 FastAPI、Vue 和固定版本 musicdl 构建</p>
         <p>
-          推荐来自热门关键词检索，不是官方热榜，仅展示通过完整版验证的歌曲，不可用歌曲暂时隐藏并定期复检，不绕过会员或访问权限
+          首页推荐来自热门关键词检索，展示已验证的完整版。搜索直接展示平台结果，点击歌曲时再获取可播放的音源
         </p>
         <button v-if="desktop" class="outline" @click="openAuxiliary('diagnostics')">
           服务检查与播放事件
