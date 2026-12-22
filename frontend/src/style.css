@@ -73,7 +73,7 @@ button:disabled {
   padding: 0 13px;
   margin-bottom: 13px;
 }
-.side > button {
+.side > :is(button, .downloads-nav) {
   height: 45px;
   justify-content: flex-start;
   gap: 12px;
@@ -82,7 +82,7 @@ button:disabled {
   color: #859189;
   font-size: 13px;
 }
-.side > button.active {
+.side > :is(button, .downloads-nav).active {
   background: #edf4ef;
   color: var(--green);
   font-weight: 600;
@@ -721,7 +721,7 @@ input[type='range'] {
   .side-foot {
     display: none;
   }
-  .side > button {
+  .side > :is(button, .downloads-nav) {
     padding: 0;
     justify-content: center;
     font-size: 0;
@@ -1125,21 +1125,26 @@ input:focus-visible {
 .mobile-nav {
   display: none;
 }
+.downloads-nav {
+  display: inline-flex;
+  align-items: center;
+}
 @media (max-width: 580px) {
   .mobile-nav {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin-bottom: 18px;
   }
-  .mobile-nav button {
+  .mobile-nav :is(button, .downloads-nav) {
     gap: 7px;
     padding: 9px 12px;
     border-radius: 7px;
     color: #859189;
     font-size: 11px;
   }
-  .mobile-nav button.active {
+  .mobile-nav :is(button, .downloads-nav).active {
     background: #edf4ef;
     color: var(--green);
     font-weight: 600;

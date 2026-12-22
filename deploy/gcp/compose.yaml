@@ -71,7 +71,7 @@ services:
     networks: [database]
 
   caddy:
-    image: music-share-web:$MUSIC_IMAGE_TAG
+    image: music-share-web:${MUSIC_WEB_IMAGE_TAG:-${MUSIC_IMAGE_TAG}}
     build:
       context: ../..
       dockerfile: deploy/gcp/Web.Dockerfile

@@ -46,6 +46,8 @@ sudo docker compose ps
 
 MySQL 运行账号只有 `SELECT`、`INSERT`、`UPDATE` 和 `DELETE` 权限，迁移账号供一次性的 `migrate` 容器使用。应用更新前备份数据库，迁移完成后检查健康状态及主要页面
 
+仅更新 Web 时，可在 `.env` 中为 `MUSIC_WEB_IMAGE_TAG` 指定新的提交标签，再执行 `sudo docker compose build caddy` 和 `sudo docker compose up -d --no-deps --wait caddy`。Web 与 API 一起升级时，将两个标签设为同一提交，或移除 `MUSIC_WEB_IMAGE_TAG` 让 Web 沿用 `MUSIC_IMAGE_TAG`
+
 ## 邮箱验证
 
 注册提交邮箱和密码后向该邮箱发送六位验证码，有效期 10 分钟。发送间隔至少 60 秒，最多可验证五次，验证成功后创建个人空间并显示恢复码。登录和重置密码均使用已验证邮箱

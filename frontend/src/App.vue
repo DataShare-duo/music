@@ -15,10 +15,12 @@ import {
   Waves,
   Check,
   Link2,
+  Download,
   UserRound,
 } from 'lucide-vue-next'
 import {
   api,
+  ApiError,
   sourceNames,
   time,
   type ProviderSource,
@@ -29,6 +31,7 @@ import {
 import { usePlayer } from './stores/player'
 import { logoutStorageKey, usePersonal } from './stores/personal'
 import Cover from './components/Cover.vue'
+import ClientDownloads from './components/ClientDownloads.vue'
 import CloudAccount from './components/CloudAccount.vue'
 import PlayerBar from './components/PlayerBar.vue'
 import DesktopDiagnostics from './components/DesktopDiagnostics.vue'
@@ -38,11 +41,16 @@ import DesktopShare from './components/DesktopShare.vue'
 import { useDesktopMediaSession } from './media-session'
 
 const props = defineProps<{ desktop?: boolean; cloud?: boolean; local?: boolean }>()
+const publicWeb = props.cloud && !props.local
+const downloadsPath = '/downloads'
+const atDownloads = () => location.pathname.replace(/\/$/, '') === downloadsPath
 const personal = usePersonal()
 if (props.cloud) personal.configureCloud(props.local)
 const webSources = ['kuwo', 'netease', 'kugou'] as const
 const player = usePlayer(),
-  mode = ref<'home' | 'search' | 'mine' | 'diagnostics'>('home'),
+  mode = ref<'home' | 'search' | 'mine' | 'diagnostics' | 'downloads'>(
+    publicWeb && atDownloads() ? 'downloads' : 'home',
+  ),
   query = ref(''),
   searched = ref(''),
   source = ref<Source>('kuwo'),
@@ -50,6 +58,7 @@ const player = usePlayer(),
   result = ref<SongList | null>(null),
   loading = ref(false),
   error = ref(''),
+  searchRetryMessage = ref(''),
   page = ref(1),
   aboutOpen = ref(false),
   playerOpen = ref(false),
@@ -70,6 +79,22 @@ if (props.desktop) {
   )
 }
 const browsing = computed(() => mode.value === 'home' || mode.value === 'search')
+const searchBackoff = computed(() => mode.value === 'search' && searchRetryMessage.value)
+const webSearchEmpty = computed(() => {
+  const data = result.value
+  if (!publicWeb || mode.value !== 'search' || !data || data.refreshing || items.value.length)
+    return
+  if (data.verification_total) {
+    const candidates = `已找到 ${data.verification_total} 首候选歌曲`
+    return {
+      title: '当前页暂无通过完整版验证的歌曲',
+      detail: candidates + (data.has_more ? '，可试试下一页' : '，可换个关键词再试'),
+    }
+  }
+  if (data.search_sources?.length && data.search_sources.every((item) => item.status === 'error'))
+    return { title: '音乐来源暂未返回结果', detail: '请稍后重试' }
+  return { title: '未找到匹配的歌曲', detail: '可以试试完整歌名，或在歌名后加上歌手名' }
+})
 const searchInput = ref<HTMLInputElement>()
 function focusSearch() {
   searchInput.value?.focus()
@@ -93,7 +118,8 @@ function openSearch() {
 const moods = ['华语流行', '抖音热歌', '民谣', '治愈', '轻音乐', '经典华语']
 let timer: ReturnType<typeof setTimeout> | undefined,
   controller: AbortController | undefined,
-  version = 0
+  version = 0,
+  searchRetryAt = 0
 function cancelLoad() {
   ++version
   clearTimeout(timer)
@@ -101,13 +127,32 @@ function cancelLoad() {
   loading.value = false
 }
 
-function openAuxiliary(target: 'mine' | 'diagnostics') {
+function openAuxiliary(target: 'mine' | 'diagnostics' | 'downloads') {
+  if (target === 'downloads' && mode.value === 'downloads') return
   cancelLoad()
   playerOpen.value = false
   aboutOpen.value = false
   mode.value = target
   if (target === 'mine' && props.cloud) void personal.load()
   window.scrollTo({ top: 0 })
+}
+
+function openDownloads(event: MouseEvent) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+  event.preventDefault()
+  openAuxiliary('downloads')
+}
+
+function syncDownloads() {
+  if (atDownloads()) openAuxiliary('downloads')
+  else if (mode.value === 'downloads') home()
+}
+
+if (publicWeb) {
+  watch(mode, (next, previous) => {
+    if (next === 'downloads' && !atDownloads()) history.pushState(null, '', downloadsPath)
+    else if (previous === 'downloads' && atDownloads()) history.pushState(null, '', '/')
+  })
 }
 
 function clearSearchHistory() {
@@ -122,9 +167,16 @@ function openSharedPlayer() {
 async function load(poll = false) {
   if (!browsing.value || (props.desktop && document.hidden)) return
   if (mode.value === 'search' && !searched.value.trim()) return
+  const searchPage = mode.value === 'search'
+  const remaining = searchPage ? searchRetryAt - Date.now() : 0
+  clearTimeout(timer)
+  if (remaining > 0) {
+    timer = setTimeout(() => void load(true), remaining)
+    return
+  }
+  if (searchPage) searchRetryMessage.value = ''
   const token = ++version
   const availabilityRevision = player.availabilityRevision
-  clearTimeout(timer)
   controller?.abort()
   controller = new AbortController()
   if (!poll) loading.value = true
@@ -143,12 +195,32 @@ async function load(poll = false) {
     result.value = data
   } catch (e) {
     if (token !== version || (e as Error).name === 'AbortError') return
-    error.value = (e as Error).message
+    if (
+      publicWeb &&
+      searchPage &&
+      e instanceof ApiError &&
+      (e.code === 'service_busy' || e.code === 'rate_limited')
+    ) {
+      const limited = e.code === 'rate_limited'
+      searchRetryAt = Date.now() + (e.retryAfter ?? (limited ? 60 : 5)) * 1000
+      searchRetryMessage.value = limited
+        ? '搜索请求过于频繁，稍后自动重试'
+        : '搜索服务繁忙，稍后自动重试'
+    } else {
+      error.value = (e as Error).message
+    }
   } finally {
     if (token === version) {
       loading.value = false
-      if (!props.desktop || !document.hidden)
-        timer = setTimeout(() => void load(true), result.value?.refreshing ? 3000 : 60000)
+      if (!props.desktop || !document.hidden) {
+        const delay =
+          searchPage && searchRetryMessage.value
+            ? Math.max(0, searchRetryAt - Date.now())
+            : result.value?.refreshing
+              ? 3000
+              : 60000
+        timer = setTimeout(() => void load(true), delay)
+      }
     }
   }
 }
@@ -212,6 +284,7 @@ const syncAccount = (event: StorageEvent) => {
   if (event.key === logoutStorageKey) personal.syncLogout(event.newValue === '1')
 }
 onMounted(() => {
+  if (publicWeb) window.addEventListener('popstate', syncDownloads)
   window.addEventListener('focus', refreshWhenVisible)
   document.addEventListener('visibilitychange', refreshWhenVisible)
   window.addEventListener('online', refreshAccount)
@@ -226,6 +299,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   ++version
+  if (publicWeb) window.removeEventListener('popstate', syncDownloads)
   window.removeEventListener('focus', refreshWhenVisible)
   document.removeEventListener('visibilitychange', refreshWhenVisible)
   window.removeEventListener('online', refreshAccount)
@@ -247,6 +321,17 @@ onUnmounted(() => {
         <Search :size="19" />搜索歌曲
       </button>
       <button v-if="desktop" @click="sharing = { song: null }"><Link2 :size="19" />打开分享</button>
+      <a
+        v-if="publicWeb"
+        class="downloads-nav"
+        :class="{ active: mode === 'downloads' }"
+        :href="downloadsPath"
+        :aria-current="mode === 'downloads' ? 'page' : undefined"
+        title="客户端下载"
+        @click="openDownloads"
+      >
+        <Download :size="19" aria-hidden="true" />客户端下载
+      </a>
       <div class="side-note">
         <Music2 :size="29" /><b>音乐，不止一种心情</b>
         <p>在熟悉的旋律里<br />找到属于自己的片刻</p>
@@ -280,7 +365,18 @@ onUnmounted(() => {
           <button v-if="desktop" @click="sharing = { song: null }">
             <Link2 :size="17" />打开分享
           </button>
+          <a
+            v-if="publicWeb"
+            class="downloads-nav"
+            :class="{ active: mode === 'downloads' }"
+            :href="downloadsPath"
+            :aria-current="mode === 'downloads' ? 'page' : undefined"
+            @click="openDownloads"
+          >
+            <Download :size="17" aria-hidden="true" />客户端下载
+          </a>
         </nav>
+        <ClientDownloads v-if="mode === 'downloads'" />
         <CloudAccount v-if="cloud && mode === 'mine'" :import-legacy="local" />
         <DesktopLibrary
           v-if="mode === 'mine' && (!cloud || personal.active)"
@@ -446,10 +542,16 @@ onUnmounted(() => {
               {{ sourceNames[item.source] }}{{ item.stale ? '暂时使用缓存' : '暂时未返回结果' }}
             </span>
           </div>
-          <div v-if="error" class="notice error" role="alert">
+          <div v-if="searchBackoff" class="notice" role="status">
+            <LoaderCircle class="spin" :size="15" />{{ searchBackoff }}
+          </div>
+          <div v-else-if="error" class="notice error" role="alert">
             <AlertCircle :size="16" />{{ error }}<button @click="() => load()">重试</button>
           </div>
-          <div v-else-if="result?.message || result?.refreshing" class="notice">
+          <div
+            v-else-if="!webSearchEmpty && (result?.message || result?.refreshing)"
+            class="notice"
+          >
             <LoaderCircle v-if="result?.refreshing" class="spin" :size="15" /><AlertCircle
               v-else
               :size="15"
@@ -503,7 +605,15 @@ onUnmounted(() => {
               </button>
             </div>
           </div>
-          <div v-else-if="!loading && !(desktop && mode === 'search' && !searched)" class="empty">
+          <div
+            v-else-if="
+              !loading &&
+              !searchBackoff &&
+              !(publicWeb && mode === 'search' && error) &&
+              !(desktop && mode === 'search' && !searched)
+            "
+            class="empty"
+          >
             <div>
               <Search v-if="mode === 'search' && !searched" :size="28" /><Music2
                 v-else
@@ -512,20 +622,22 @@ onUnmounted(() => {
             </div>
             <h3>
               {{
-                mode === 'search' && !searched
+                webSearchEmpty?.title ??
+                (mode === 'search' && !searched
                   ? '输入关键词开始搜索'
                   : result?.refreshing
                     ? '好音乐正在路上'
-                    : '暂未找到可确认完整版的歌曲'
+                    : '暂未找到可确认完整版的歌曲')
               }}
             </h3>
             <p>
               {{
-                mode === 'search' && !searched
+                webSearchEmpty?.detail ??
+                (mode === 'search' && !searched
                   ? '输入歌曲名或歌手，点击“搜索”或按 Enter 开始搜索'
                   : result?.refreshing
                     ? '首次验证需要一点时间，页面会自动更新'
-                    : '系统会定期重新检查可播放歌曲'
+                    : '系统会定期重新检查可播放歌曲')
               }}
             </p>
           </div>

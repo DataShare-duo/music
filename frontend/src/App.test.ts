@@ -2,7 +2,7 @@ import { createApp, nextTick, type App as VueApp } from 'vue'
 import { createPinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
-import { api, type Song, type SongList } from './api'
+import { api, ApiError, type Song, type SongList } from './api'
 import { usePlayer } from './stores/player'
 
 vi.mock('./api', async (original) => ({ ...(await original<object>()), api: vi.fn() }))
@@ -51,6 +51,7 @@ beforeEach(() => {
 afterEach(() => {
   app.unmount()
   root.remove()
+  history.replaceState(null, '', '/')
   vi.restoreAllMocks()
 })
 
@@ -364,6 +365,142 @@ it('uses page navigation without interrupting the player', async () => {
   expect(player.current?.id).toBe(track.id)
   expect(player.playing).toBe(true)
   expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled()
+})
+
+it('opens Web downloads after sharing without interrupting playback', async () => {
+  app.unmount()
+  pinia = createPinia()
+  app = createApp(App, { desktop: true, cloud: true }).use(pinia)
+  app.mount(root)
+  const player = usePlayer(pinia)
+  player.current = track
+  player.playing = true
+  await rendered()
+
+  const audio = root.querySelector('audio')
+  const pausedBefore = vi.mocked(HTMLMediaElement.prototype.pause).mock.calls.length
+  const sidebar = root.querySelector('aside')!
+  const share = [...sidebar.querySelectorAll('button')].find((item) =>
+    item.textContent?.includes('打开分享'),
+  )!
+  const downloads = sidebar.querySelector<HTMLAnchorElement>('a[href="/downloads"]')!
+  expect(share.nextElementSibling).toBe(downloads)
+  expect(root.querySelector('.mobile-nav > :last-child')?.getAttribute('href')).toBe('/downloads')
+  downloads.click()
+  await nextTick()
+
+  expect(location.pathname).toBe('/downloads')
+  expect(downloads.getAttribute('aria-current')).toBe('page')
+  expect(document.activeElement?.textContent).toBe('客户端下载')
+  expect(root.querySelector('.hero')).toBeNull()
+  const packages = [...root.querySelectorAll<HTMLAnchorElement>('.download-list a')]
+  const base = 'https://github.com/DataShare-duo/music/releases/download/v0.2.1/'
+  expect(packages.map((link) => link.href)).toEqual([
+    base + 'Tingjian-Windows-x64-v0.2.1.exe',
+    base + 'Tingjian-Android-v1.0.1-test.apk',
+    base + 'Tingjian-HarmonyOS-v1.0.1-unsigned.hap',
+  ])
+  expect(root.querySelector('.download-list')?.textContent).toContain('签名后安装')
+  expect(root.querySelector('audio')).toBe(audio)
+  expect(player.current?.id).toBe(track.id)
+  expect(player.playing).toBe(true)
+  expect(HTMLMediaElement.prototype.pause).toHaveBeenCalledTimes(pausedBefore)
+
+  history.back()
+  await vi.waitFor(() => expect(root.querySelector('.hero')).not.toBeNull())
+  expect(location.pathname).toBe('/')
+  history.forward()
+  await vi.waitFor(() => expect(root.querySelector('#client-downloads-title')).not.toBeNull())
+  expect(location.pathname).toBe('/downloads')
+})
+
+it('loads the download URL directly in Web mode and hides it in the desktop app', async () => {
+  app.unmount()
+  history.replaceState(null, '', '/downloads')
+  vi.mocked(api).mockClear()
+  app = createApp(App, { desktop: true, cloud: true }).use(createPinia())
+  app.mount(root)
+  await rendered()
+  expect(root.querySelector('#client-downloads-title')?.textContent).toBe('客户端下载')
+  expect(vi.mocked(api).mock.calls.some(([path]) => path === '/home')).toBe(false)
+
+  app.unmount()
+  app = createApp(App, { desktop: true, cloud: true, local: true }).use(createPinia())
+  app.mount(root)
+  expect(root.querySelector('#client-downloads-title')).toBeNull()
+  expect(root.querySelector('a[href="/downloads"]')).toBeNull()
+  expect(root.querySelector('.hero')).not.toBeNull()
+})
+
+it('waits for the server retry interval on Web search and then renders results', async () => {
+  app.unmount()
+  vi.useFakeTimers()
+  try {
+    const search = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError('service_busy', '服务繁忙', undefined, undefined, false, 8),
+      )
+      .mockResolvedValue(list)
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path.startsWith('/search?')) return search(path)
+      if (path === '/account/auth/session') return { email: null }
+      return list
+    })
+    app = createApp(App, { desktop: true, cloud: true }).use(createPinia())
+    app.mount(root)
+    root.querySelectorAll<HTMLButtonElement>('aside > button')[1]!.click()
+    await nextTick()
+    const form = root.querySelector<HTMLFormElement>('.search-page-form')!
+    const input = form.querySelector('input')!
+    input.value = '所念皆星河'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(search).toHaveBeenCalledTimes(1)
+    expect(root.querySelector('.notice[role="status"]')?.textContent).toContain('稍后自动重试')
+    expect(root.querySelector('.empty')).toBeNull()
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(7999)
+    expect(search).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(search).toHaveBeenCalledTimes(2)
+    expect(root.querySelector('.song')?.textContent).toContain(track.title)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('separates Web search matches from verified playback when a page is empty', async () => {
+  app.unmount()
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === '/account/auth/session'
+      ? { email: null }
+      : {
+          ...list,
+          items: [],
+          count: 0,
+          has_more: true,
+          verification_total: 8,
+          verification_unavailable: 8,
+        },
+  )
+  app = createApp(App, { desktop: true, cloud: true }).use(createPinia())
+  app.mount(root)
+  root.querySelectorAll<HTMLButtonElement>('aside > button')[1]!.click()
+  await nextTick()
+  const form = root.querySelector<HTMLFormElement>('.search-page-form')!
+  const input = form.querySelector('input')!
+  input.value = '周杰伦'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await rendered()
+
+  expect(root.querySelector('.empty h3')?.textContent).toBe('当前页暂无通过完整版验证的歌曲')
+  expect(root.querySelector('.empty p')?.textContent).toContain('已找到 8 首候选歌曲')
+  expect(root.querySelector('.pages button:last-child')?.textContent).toContain('下一页')
+  expect(root.querySelector('.song')).toBeNull()
 })
 
 it('credits DataShare in the page footer and about dialog', async () => {

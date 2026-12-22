@@ -75,6 +75,7 @@ export class ApiError extends Error {
     public playbackId?: string,
     public songId?: number,
     public hidden = false,
+    public retryAfter?: number,
   ) {
     super(message)
   }
@@ -93,14 +94,17 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     throw new ApiError('network_error', '无法连接音乐服务，请检查后端是否已启动')
   }
   const payload = await response.json().catch(() => null)
-  if (!response.ok)
+  if (!response.ok) {
+    const retryAfter = Number(response.headers.get('Retry-After'))
     throw new ApiError(
       payload?.error?.code || 'request_failed',
       payload?.error?.message || `请求失败 ${response.status}`,
       payload?.error?.playback_id,
       payload?.error?.song_id,
       payload?.error?.hidden || false,
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
     )
+  }
   return payload as T
 }
 export const post = <T>(path: string, data: object = {}, options: RequestInit = {}) =>
