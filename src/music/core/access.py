@@ -13,14 +13,15 @@ from music.core.limits import Capacity, Lease
 
 STREAM_PATH = re.compile(r"^/api/playbacks/([^/]+)/stream$")
 ACTION_PATH = re.compile(
-    r"^/api/(?:(?:miniprogram|desktop|web|mobile/v1)/)?(songs/[^/]+/playbacks|playbacks/[^/]+/refresh|personal)$"
+    r"^/api/(?:(?:miniprogram|desktop|web|mobile/v1|account)/)?(songs/[^/]+/playbacks|playbacks/[^/]+/refresh|personal)$"
 )
-MOBILE_AUTH = "/api/mobile/v1/auth/"
+AUTH_PATH = re.compile(r"^/api/(?:mobile/v1|account)/auth/(login|register|verify|recover)$")
 MAX_BODY = 16384
 PERSONAL_AVATAR_PATHS = {
     "/api/miniprogram/personal",
     "/api/desktop/personal",
     "/api/mobile/v1/personal",
+    "/api/account/personal",
 }
 PERSONAL_AVATAR_MAX_BODY = 4 * 1024 * 1024
 
@@ -113,9 +114,7 @@ class AccessMiddleware:
                 raise AppError("cross_site_request", "不接受跨站请求", 403)
             if method == "POST" and ACTION_PATH.fullmatch(path):
                 self.rates.admit((ip, "action"), self.settings.action_rate_per_minute)
-            if method == "POST" and path in {
-                MOBILE_AUTH + suffix for suffix in ("login", "register", "verify", "recover")
-            }:
+            if method == "POST" and AUTH_PATH.fullmatch(path):
                 self.rates.admit((ip, "auth"), 8)
             stream = STREAM_PATH.fullmatch(path) if method in ("GET", "HEAD") else None
             lease = self.streams.acquire(ip, stream[1]) if stream else self.requests.acquire()

@@ -17,6 +17,7 @@ from music.api.mobile import public_pages
 from music.api.mobile import router as mobile_router
 from music.api.native import router as native_router
 from music.api.routes import router
+from music.api.web_account import router as account_router
 from music.core.access import AccessMiddleware
 from music.core.audio_probe import AudioProbe
 from music.core.config import ROOT, Settings
@@ -161,6 +162,7 @@ def create_app(
             db, mailer or MobileMailer(settings), settings.mail_code_secret.get_secret_value()
         )
         app.include_router(mobile_router)
+        app.include_router(account_router)
         app.include_router(public_pages)
         app.include_router(browser_playback, prefix="/api/web")
         app.include_router(router)

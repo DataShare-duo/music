@@ -95,6 +95,17 @@ async def refresh(body: Refresh, request: Request):
     return await request.app.state.mobile_auth.refresh(body.refresh_token)
 
 
+@router.post("/auth/resume")
+async def resume(body: Refresh, request: Request):
+    return await request.app.state.mobile_auth.refresh(body.refresh_token, keep_refresh=True)
+
+
+@router.post("/auth/revoke")
+async def revoke(body: Refresh, request: Request):
+    await request.app.state.mobile_auth.revoke(body.refresh_token)
+    return {"ok": True}
+
+
 @router.post("/auth/logout")
 async def logout(request: Request):
     await request.app.state.mobile_auth.logout(bearer(request))
@@ -110,6 +121,10 @@ async def identity(request: Request):
 @router.post("/personal")
 async def personal(body: PersonalAction, request: Request):
     key, _ = await request.app.state.mobile_auth.subject(bearer(request))
+    return await profile_for(body, request, key)
+
+
+async def profile_for(body: PersonalAction, request: Request, key: str):
     if {"openid", "userId", "userKey"} & body.data.keys():
         raise AppError("invalid_identity", "个人空间由当前登录账号确定", 400)
     try:

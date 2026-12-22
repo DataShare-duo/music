@@ -46,16 +46,12 @@ class Music {
   private background: boolean = false;
   private backgroundRequest?: Promise<void>;
   private tokens?: Tokens;
+  private credentialsLoaded: boolean = false;
   private authWork: Promise<void> = Promise.resolve();
   private credentials: TokenStore = new TokenStore();
 
   initialize(context: common.UIAbilityContext): void {
     this.context = context;
-    void this.serial(async () => {
-      this.tokens = await this.credentials.load();
-      this.view.email = this.tokens?.email ?? '';
-      if (this.tokens) await this.loadProfileInternal();
-    }).catch(() => {});
   }
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
@@ -406,12 +402,14 @@ class Music {
   private async saveSession(value: Tokens): Promise<void> {
     await this.credentials.save(value);
     this.tokens = value;
+    this.credentialsLoaded = true;
     this.view.email = value.email;
   }
 
   private async clearAccount(): Promise<void> {
     await this.credentials.save();
     this.tokens = undefined;
+    this.credentialsLoaded = true;
     this.view.email = '';
     this.view.avatar = '';
     this.view.profile = new Profile();
@@ -424,13 +422,13 @@ class Music {
     try {
       return await this.api.request<T>(path, body, tokens.access_token);
     } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 401) throw asError(error as Object);
+      if (!(error instanceof ApiError) || error.code !== 'invalid_session') throw asError(error as Object);
       try {
-        const next = await this.api.request<Tokens>('/auth/refresh', new TokenInput(tokens.refresh_token));
+        const next = await this.api.request<Tokens>('/auth/resume', new TokenInput(tokens.refresh_token));
         await this.saveSession(next);
         return await this.api.request<T>(path, body, next.access_token);
       } catch (refreshError) {
-        if (refreshError instanceof ApiError && refreshError.status === 401) await this.clearAccount();
+        if (refreshError instanceof ApiError && refreshError.code === 'invalid_session') await this.clearAccount();
         throw asError(refreshError as Object);
       }
     }
@@ -464,8 +462,12 @@ class Music {
 
   logout(): Promise<void> {
     return this.serial(async () => {
-      try { if (this.tokens) await this.authorized<Object>('/auth/logout', new Empty()); }
-      finally { await this.clearAccount(); }
+      const tokens = this.tokens;
+      await this.clearAccount();
+      if (tokens) {
+        try { await this.api.request<Object>('/auth/revoke', new TokenInput(tokens.refresh_token)); }
+        catch (_) { throw new ApiError(503, 'revoke_failed', '已退出本机，云端暂时无法撤销本次会话'); }
+      }
     });
   }
 
@@ -479,6 +481,11 @@ class Music {
   }
 
   private async loadProfileInternal(): Promise<void> {
+    if (!this.credentialsLoaded) {
+      this.tokens = await this.credentials.load();
+      this.credentialsLoaded = true;
+      this.view.email = this.tokens?.email ?? '';
+    }
     if (this.tokens) this.view.avatar = (await this.personal('avatar.get')).avatar;
   }
 

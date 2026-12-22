@@ -63,6 +63,14 @@ MUSIC_SMTP_PASSWORD=填写发信授权码
 
 发件地址须由 SMTP 服务商授权。应用初始化生成的 `MUSIC_MAIL_CODE_SECRET` 用于校验验证码。配置后执行 `sudo docker compose up -d --force-recreate api`，再用测试邮箱完成收信、验证和登录。访客搜索及播放独立于注册邮件服务
 
+## 登录保持
+
+四端默认保持登录，正常关闭或短时断网后可恢复，约 30 天未使用需再次登录。重置密码会撤销该账号所有旧会话
+
+Web 使用 HTTPS 下的 `HttpOnly` Cookie，Windows 使用当前用户的 DPAPI，Android 使用 Android Keystore 加密后的应用私有存储，鸿蒙使用 Asset Store Kit。联网时退出登录会撤销当前设备的会话，Web 离线退出会在恢复网络后补办，桌面和移动端离线退出会清除本机凭据
+
+Windows 和 Web 升级后需登录一次，Android 和鸿蒙已有的有效会话可继续使用。测试时请完全关闭浏览器或退出应用进程，再重开并检查个人空间，同样检查断网重开、重新联网和主动退出后的状态
+
 ## 验收
 
 - 运行 `uv run pytest -q`、`npm --prefix miniprogram test`、`npm --prefix frontend test` 及 `npm --prefix frontend run build -- --mode public`

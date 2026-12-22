@@ -16,7 +16,10 @@ export default class EntryAbility extends UIAbility {
     void stage.loadContent('pages/Index');
   }
 
-  onForeground(): void { music.view.foreground = true; }
+  onForeground(): void {
+    music.view.foreground = true;
+    void music.loadProfile().catch(() => {});
+  }
   onBackground(): void { music.view.foreground = false; }
   onDestroy(): void { void music.close(); }
 }

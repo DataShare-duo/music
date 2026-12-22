@@ -21,6 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
 from music.api.desktop import router as desktop_router
+from music.api.desktop_cloud import DesktopAccount
 from music.api.desktop_cloud import router as cloud_router
 from music.application import APP_SOURCES, create_app, migrate
 from music.core.config import ROOT, Settings
@@ -48,6 +49,7 @@ def create_desktop_app(db_path: Path, frontend_dist: Path) -> FastAPI:
     web_assets = StaticFiles(directory=settings.frontend_dist, html=True)
     migrate(settings.database_url, use_environment=False)
     app = create_app(settings=settings, sources=APP_SOURCES)
+    app.state.desktop_account = DesktopAccount(db_path.with_name("cloud-session.dpapi"))
     app.include_router(desktop_router)
     app.include_router(cloud_router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[LOOPBACK])
@@ -218,7 +220,7 @@ def main() -> int:
             require_webview2()
             app = create_desktop_app(data_dir / "music.db", ROOT / "frontend" / "dist")
             with running_backend(app) as url:
-                show_window(url, data_dir)
+                show_window(f"{url}/#desktop-key={app.state.desktop_account.key}", data_dir)
         return 0
     except AlreadyRunning:
         ctypes.windll.user32.MessageBoxW(0, "听见音乐已运行，请从系统托盘打开", TITLE, 0x40040)

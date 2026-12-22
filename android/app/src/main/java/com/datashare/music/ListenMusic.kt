@@ -138,8 +138,12 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
             delay(if (result.optBoolean("refreshing") || result.optInt("verification_pending") > 0) 3000 else 60000)
         }
     }
-    LaunchedEffect(visible, screen, account.email) {
-        if (visible && account.email.isNotBlank() && screen == "mine") action { account.load() }
+    LaunchedEffect(visible, screen == "mine") {
+        if (visible) {
+            try { account.load() }
+            catch (problem: CancellationException) { throw problem }
+            catch (problem: Exception) { if (screen == "mine") notify(problem.userMessage()) }
+        }
     }
     LaunchedEffect(notification) {
         if (notification.isNotBlank()) {

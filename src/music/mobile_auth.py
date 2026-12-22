@@ -1,4 +1,4 @@
-"""Account credentials for the two mobile apps, scoped to their public API."""
+"""Account credentials and device sessions for the music clients."""
 
 import hashlib
 import secrets
@@ -16,11 +16,16 @@ from music.db.models import MobileAccount, MobileRegistration, MobileSession, Us
 APP_ID = "com.datashare.music"
 ACCESS_SECONDS = 15 * 60
 REFRESH_SECONDS = 30 * 86400
+REMEMBER_RENEW_SECONDS = 86400
 CODE_SECONDS = 600
 
 
 def digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def remembered_digest(token: str) -> str:
+    return digest("remembered:" + token)
 
 
 def invalid_credentials() -> AppError:
@@ -54,21 +59,20 @@ class MobileAuth:
         async with self.db.sessions() as db:
             return await db.scalar(select(MobileAccount).where(MobileAccount.email == email))
 
-    def new_session(self, account, session_id: str | None = None):
+    def new_session(self, account, session_id: str | None = None, *, remembered: bool = False):
         access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         now = int(time.time())
         fields = {
             "access_hash": digest(access),
-            "refresh_hash": digest(refresh),
-            "access_until": now + ACCESS_SECONDS,
+            "refresh_hash": remembered_digest(refresh) if remembered else digest(refresh),
+            "access_until": 0 if remembered else now + ACCESS_SECONDS,
             "refresh_until": now + REFRESH_SECONDS,
         }
-        values = {
-            "email": account.email,
-            "access_token": access,
-            "refresh_token": refresh,
-            "expires_in": ACCESS_SECONDS,
-        }
+        values = {"email": account.email}
+        if remembered:
+            values["session_token"] = refresh
+        else:
+            values.update(access_token=access, refresh_token=refresh, expires_in=ACCESS_SECONDS)
         session = MobileSession(
             id=session_id or secrets.token_hex(16), user_key=account.user_key, **fields
         )
@@ -115,7 +119,9 @@ class MobileAuth:
                 raise
         return {"email": email, "registration_id": registration_id, "expires_in": CODE_SECONDS}
 
-    async def verify(self, email: str, registration_id: str, code: str):
+    async def verify(
+        self, email: str, registration_id: str, code: str, *, remembered: bool = False
+    ):
         values = None
         async with self.registration_locks.get(email), self.db.sessions.begin() as db:
             record = await db.get(MobileRegistration, email, with_for_update=True)
@@ -137,7 +143,7 @@ class MobileAuth:
                 await db.flush()
                 db.add(account)
                 await db.flush()
-                session, _, values = self.new_session(account)
+                session, _, values = self.new_session(account, remembered=remembered)
                 db.add(session)
                 await db.delete(record)
             else:
@@ -146,7 +152,7 @@ class MobileAuth:
             raise AppError("verification_invalid", "验证码有误", 400)
         return {**values, "recovery_code": recovery}
 
-    async def login(self, email: str, password: str):
+    async def login(self, email: str, password: str, *, remembered: bool = False):
         snapshot = await self.account(email)
         expected = snapshot.password_hash if snapshot else "0" * 32 + "$" + "0" * 128
         computed = await self.password_hash(password, expected)
@@ -166,11 +172,13 @@ class MobileAuth:
                     MobileSession.refresh_until <= int(time.time()),
                 )
             )
-            session, _, values = self.new_session(account)
+            session, _, values = self.new_session(account, remembered=remembered)
             db.add(session)
         return values
 
-    async def recover(self, email: str, recovery_code: str, password: str):
+    async def recover(
+        self, email: str, recovery_code: str, password: str, *, remembered: bool = False
+    ):
         current = digest(recovery_code.lower())
         snapshot = await self.account(email)
         if snapshot is None or not compare_digest(snapshot.recovery_hash, current):
@@ -191,11 +199,47 @@ class MobileAuth:
             await db.execute(
                 delete(MobileSession).where(MobileSession.user_key == snapshot.user_key)
             )
-            session, _, values = self.new_session(snapshot)
+            session, _, values = self.new_session(snapshot, remembered=remembered)
             db.add(session)
         return {**values, "recovery_code": new_code}
 
-    async def refresh(self, refresh_token: str):
+    async def remembered_subject(self, token: str):
+        now = int(time.time())
+        credential = remembered_digest(token)
+        async with self.db.sessions.begin() as db:
+            row = (
+                await db.execute(
+                    select(MobileSession.user_key, MobileAccount.email, MobileSession.refresh_until)
+                    .join(MobileAccount, MobileAccount.user_key == MobileSession.user_key)
+                    .where(
+                        MobileSession.refresh_hash == credential, MobileSession.refresh_until > now
+                    )
+                )
+            ).one_or_none()
+            if row is None:
+                raise invalid_session()
+            key, email, expiry = row
+            new_expiry = now + REFRESH_SECONDS
+            renewed = new_expiry - expiry >= REMEMBER_RENEW_SECONDS
+            if renewed:
+                await db.execute(
+                    update(MobileSession)
+                    .where(
+                        MobileSession.refresh_hash == credential,
+                        MobileSession.refresh_until > now,
+                        MobileSession.refresh_until < new_expiry,
+                    )
+                    .values(refresh_until=new_expiry)
+                )
+        return key, email, (new_expiry if renewed else expiry) - now, renewed
+
+    async def forget_remembered(self, token: str):
+        async with self.db.sessions.begin() as db:
+            await db.execute(
+                delete(MobileSession).where(MobileSession.refresh_hash == remembered_digest(token))
+            )
+
+    async def refresh(self, refresh_token: str, *, keep_refresh: bool = False):
         current = digest(refresh_token)
         async with self.db.sessions.begin() as db:
             row = (
@@ -212,6 +256,10 @@ class MobileAuth:
                 raise invalid_session()
             session, account = row
             _, fields, values = self.new_session(account, session.id)
+            if keep_refresh:
+                # A retry can resume even when the previous response never reached the app.
+                fields["refresh_hash"] = current
+                values["refresh_token"] = refresh_token
             match = await db.execute(
                 update(MobileSession)
                 .where(MobileSession.id == session.id, MobileSession.refresh_hash == current)
@@ -241,4 +289,10 @@ class MobileAuth:
         async with self.db.sessions.begin() as db:
             await db.execute(
                 delete(MobileSession).where(MobileSession.access_hash == digest(access_token))
+            )
+
+    async def revoke(self, refresh_token: str):
+        async with self.db.sessions.begin() as db:
+            await db.execute(
+                delete(MobileSession).where(MobileSession.refresh_hash == digest(refresh_token))
             )

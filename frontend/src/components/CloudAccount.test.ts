@@ -1,7 +1,7 @@
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { expect, it, vi } from 'vitest'
-import { usePersonal } from '../stores/personal'
+import { logoutStorageKey, usePersonal } from '../stores/personal'
 import CloudAccount from './CloudAccount.vue'
 
 it('verifies an emailed code without sending registration response metadata', async () => {
@@ -11,6 +11,7 @@ it('verifies an emailed code without sending registration response metadata', as
   const recoveryCode = 'b'.repeat(32)
   const request = vi
     .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ email: null }))
     .mockResolvedValueOnce(
       Response.json({ email, registration_id: registrationId, expires_in: 600 }, { status: 202 }),
     )
@@ -18,8 +19,6 @@ it('verifies an emailed code without sending registration response metadata', as
       Response.json(
         {
           email,
-          access_token: 'test-access',
-          refresh_token: 'test-refresh',
           recovery_code: recoveryCode,
         },
         { status: 201 },
@@ -33,6 +32,7 @@ it('verifies an emailed code without sending registration response metadata', as
   const app = createApp(CloudAccount).use(pinia)
   const personal = usePersonal(pinia)
   personal.configureCloud()
+  await personal.load()
   app.mount(root)
 
   function fill(selector: string, value: string) {
@@ -60,8 +60,8 @@ it('verifies an emailed code without sending registration response metadata', as
     submit()
     await vi.waitFor(() => expect(root.textContent).toContain('退出登录'))
 
-    const [path, options] = request.mock.calls[1]!
-    expect(path).toBe('/api/mobile/v1/auth/verify')
+    const [path, options] = request.mock.calls[2]!
+    expect(path).toBe('/api/account/auth/verify')
     expect(JSON.parse(options!.body as string)).toEqual({
       email,
       registration_id: registrationId,
@@ -74,6 +74,46 @@ it('verifies an emailed code without sending registration response metadata', as
   } finally {
     app.unmount()
     sessionStorage.clear()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('restores after a temporary network failure and finishes an offline logout after reopening', async () => {
+  const email = 'listener@example.com'
+  const profile = { data: { active: true, avatar: '' } }
+  const request = vi.fn<typeof fetch>()
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce(Response.json({ email }))
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+  vi.stubGlobal('fetch', request)
+  try {
+    const first = usePersonal(createPinia())
+    first.configureCloud()
+    await first.load()
+    expect(first.accountStatus).toBe('unavailable')
+    await first.load()
+    expect(first.email).toBe(email)
+    expect(first.active).toBe(true)
+    expect(sessionStorage.getItem('listen.session')).toBeNull()
+
+    await first.logout()
+    expect(first.email).toBe('')
+    expect(first.active).toBe(false)
+    expect(localStorage.getItem(logoutStorageKey)).toBe('1')
+
+    const reopened = usePersonal(createPinia())
+    reopened.configureCloud()
+    expect(reopened.logoutPending).toBe(true)
+    await reopened.load()
+    expect(request.mock.lastCall?.[0]).toBe('/api/account/auth/logout')
+    expect(reopened.email).toBe('')
+    expect(reopened.accountStatus).toBe('ready')
+    expect(localStorage.getItem(logoutStorageKey)).toBeNull()
+  } finally {
+    localStorage.removeItem(logoutStorageKey)
     vi.unstubAllGlobals()
   }
 })

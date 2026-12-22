@@ -27,7 +27,7 @@ import {
   type Source,
 } from './api'
 import { usePlayer } from './stores/player'
-import { usePersonal } from './stores/personal'
+import { logoutStorageKey, usePersonal } from './stores/personal'
 import Cover from './components/Cover.vue'
 import CloudAccount from './components/CloudAccount.vue'
 import PlayerBar from './components/PlayerBar.vue'
@@ -39,7 +39,7 @@ import { useDesktopMediaSession } from './media-session'
 
 const props = defineProps<{ desktop?: boolean; cloud?: boolean; local?: boolean }>()
 const personal = usePersonal()
-if (props.cloud) personal.configureCloud()
+if (props.cloud) personal.configureCloud(props.local)
 const webSources = ['kuwo', 'netease', 'kugou'] as const
 const player = usePlayer(),
   mode = ref<'home' | 'search' | 'mine' | 'diagnostics'>('home'),
@@ -106,7 +106,7 @@ function openAuxiliary(target: 'mine' | 'diagnostics') {
   playerOpen.value = false
   aboutOpen.value = false
   mode.value = target
-  if (target === 'mine' && props.cloud && personal.email) void personal.load()
+  if (target === 'mine' && props.cloud) void personal.load()
   window.scrollTo({ top: 0 })
 }
 
@@ -199,12 +199,24 @@ function shuffle() {
   if (s) void player.play(s, items.value)
 }
 const refreshWhenVisible = () => {
-  if (!document.hidden) void load(true)
-  else if (props.desktop) cancelLoad()
+  if (!document.hidden) {
+    void load(true)
+    if (props.cloud && (personal.accountStatus === 'unavailable' || personal.logoutPending))
+      void personal.load()
+  } else if (props.desktop) cancelLoad()
+}
+const refreshAccount = () => {
+  if (props.cloud) void personal.load()
+}
+const syncAccount = (event: StorageEvent) => {
+  if (event.key === logoutStorageKey) personal.syncLogout(event.newValue === '1')
 }
 onMounted(() => {
   window.addEventListener('focus', refreshWhenVisible)
   document.addEventListener('visibilitychange', refreshWhenVisible)
+  window.addEventListener('online', refreshAccount)
+  window.addEventListener('pageshow', refreshAccount)
+  window.addEventListener('storage', syncAccount)
   void load()
   if (props.desktop) void personal.load()
   else
@@ -216,6 +228,9 @@ onUnmounted(() => {
   ++version
   window.removeEventListener('focus', refreshWhenVisible)
   document.removeEventListener('visibilitychange', refreshWhenVisible)
+  window.removeEventListener('online', refreshAccount)
+  window.removeEventListener('pageshow', refreshAccount)
+  window.removeEventListener('storage', syncAccount)
   clearTimeout(timer)
   controller?.abort()
 })

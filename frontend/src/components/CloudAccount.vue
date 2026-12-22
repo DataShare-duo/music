@@ -73,7 +73,21 @@ async function submit(resend = false) {
       <span v-if="importLegacy && imported" role="status">本机记录已合并</span>
       <button class="outline" @click="personal.logout()">退出登录</button>
     </div>
-    <template v-else>
+    <div v-if="personal.logoutPending" class="account-actions">
+      <span role="status">等待联网完成退出，个人空间已关闭</span>
+      <button class="outline" :disabled="personal.busy" @click="personal.load()">重试</button>
+    </div>
+    <div v-else-if="personal.accountStatus === 'unavailable'" class="account-actions">
+      <span role="status">暂时无法检查登录状态</span>
+      <button class="outline" :disabled="personal.busy" @click="personal.load()">重试</button>
+      <button v-if="importLegacy && !personal.email" class="outline" @click="personal.logout()">
+        清除本机登录
+      </button>
+    </div>
+    <p v-else-if="!personal.email && personal.accountStatus === 'checking'" role="status">
+      正在检查登录状态
+    </p>
+    <template v-else-if="!personal.email">
       <h1>我的音乐空间</h1>
       <p>登录后同步收藏、喜欢、最近播放与搜索历史</p>
       <p v-if="!secure">请通过 HTTPS 打开站点以登录个人空间</p>
@@ -154,6 +168,7 @@ async function submit(resend = false) {
         </div>
       </form>
     </template>
+    <p v-if="personal.error && !personal.active" role="status">{{ personal.error }}</p>
     <div v-if="personal.recoveryCode" class="modal">
       <section role="dialog" aria-modal="true" aria-label="保存恢复码">
         <h2>保存恢复码</h2>

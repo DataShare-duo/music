@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { ApiError, post } from '../api'
+import { ApiError, api, post } from '../api'
 import { savedSong, songKey, type SavedSong } from '../desktop-songs'
 
 export type MarkKind = 'favorite' | 'like'
@@ -30,10 +30,18 @@ interface Profile {
   conflict?: boolean
 }
 interface Session {
-  email: string
-  access_token: string
-  refresh_token: string
+  email: string | null
   recovery_code?: string
+}
+
+export const logoutStorageKey = 'listen.logout.pending'
+
+function storedLogout() {
+  try {
+    return localStorage.getItem(logoutStorageKey) === '1'
+  } catch {
+    return false
+  }
 }
 
 function avatarPayload(file: File) {
@@ -60,102 +68,129 @@ export const usePersonal = defineStore('desktop-personal', () => {
   const marksPending = ref(new Set<string>())
   const email = ref('')
   const recoveryCode = ref('')
-  let cloud = false
-  let session: Session | undefined
+  const accountStatus = ref<'checking' | 'ready' | 'unavailable'>('checking')
+  const logoutPending = ref(false)
+  let cloud: 'web' | 'desktop' | undefined
+  let desktopKey = ''
   let pending = Promise.resolve()
 
-  function remember(value?: Session) {
-    session = value
-    email.value = value?.email || ''
-    if (value)
-      sessionStorage.setItem(
-        'listen.session',
-        JSON.stringify({
-          email: value.email,
-          access_token: value.access_token,
-          refresh_token: value.refresh_token,
-        }),
-      )
-    else {
+  function remember(address: string | null) {
+    if (email.value === (address || '')) return
+    email.value = address || ''
+    profile.value = undefined
+    avatar.value = ''
+    recoveryCode.value = ''
+  }
+
+  function configureCloud(local = false) {
+    cloud = local ? 'desktop' : 'web'
+    desktopKey = local ? new URLSearchParams(location.hash.slice(1)).get('desktop-key') || '' : ''
+    syncLogout()
+    try {
       sessionStorage.removeItem('listen.session')
-      profile.value = undefined
-      avatar.value = ''
-      recoveryCode.value = ''
-    }
-  }
-
-  function configureCloud() {
-    cloud = true
-    try {
-      const cached = JSON.parse(
-        sessionStorage.getItem('listen.session') || 'null',
-      ) as Session | null
-      if (cached?.access_token && cached.refresh_token && cached.email) remember(cached)
     } catch {
-      remember()
+      // Browser storage may be disabled.
     }
   }
 
-  const auth = '/mobile/v1/auth/'
-  const sendCode = (email: string, password: string) =>
-    post<{ email: string; registration_id: string }>(auth + 'register', { email, password })
-
-  async function signIn(action: 'login' | 'verify' | 'recover', data: object) {
-    const value = await post<Session>(auth + action, data)
-    remember(value)
-    recoveryCode.value = value.recovery_code || ''
-    await load()
+  function syncLogout(waiting = storedLogout()) {
+    if (cloud !== 'web') return
+    if (waiting) {
+      logoutPending.value = true
+      remember(null)
+    } else if (logoutPending.value) {
+      logoutPending.value = false
+      accountStatus.value = 'ready'
+    }
   }
 
-  async function authorized<T>(path: string, data: object): Promise<T> {
-    const current = session
-    if (!current) throw new Error('请登录个人空间')
-    const send = (token: string) =>
-      post<T>(path, data, { headers: { Authorization: 'Bearer ' + token } })
+  function setLogoutPending(value: boolean) {
+    logoutPending.value = value
     try {
-      return await send(current.access_token)
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.code !== 'invalid_session' || session !== current)
-        throw error
-      try {
-        const next = await post<Session>(auth + 'refresh', { refresh_token: current.refresh_token })
-        if (session !== current) throw new Error('登录已切换')
-        remember(next)
-        return await send(next.access_token)
-      } catch (refreshError) {
-        if (
-          session === current &&
-          refreshError instanceof ApiError &&
-          refreshError.code === 'invalid_session'
-        )
-          remember()
-        throw refreshError
-      }
+      if (value) localStorage.setItem(logoutStorageKey, '1')
+      else localStorage.removeItem(logoutStorageKey)
+    } catch {
+      // Keep the retry pending in this tab when browser storage is disabled.
     }
+  }
+
+  function accountOptions(): RequestInit {
+    return {
+      headers: desktopKey ? { 'X-Tingjian-Desktop-Key': desktopKey } : {},
+      signal: AbortSignal.timeout(25_000),
+    }
+  }
+
+  const accountPost = <T,>(path: string, data: object) =>
+    post<T>('/account/' + path, data, accountOptions())
+  const sendCode = (email: string, password: string) =>
+    accountPost<{ email: string; registration_id: string }>('auth/register', { email, password })
+
+  function signIn(action: 'login' | 'verify' | 'recover', data: object) {
+    return serialize(async () => {
+      if (logoutPending.value || (cloud === 'web' && storedLogout())) await finishLogout()
+      error.value = ''
+      const value = await accountPost<Session>('auth/' + action, data)
+      remember(value.email)
+      recoveryCode.value = value.recovery_code || ''
+      accountStatus.value = 'ready'
+      try {
+        await loadProfile()
+      } catch (problem) {
+        error.value = (problem as Error).message
+      }
+    })
+  }
+
+  async function finishLogout() {
+    const result = await accountPost<{ revoked?: boolean }>('auth/logout', {})
+    remember(null)
+    accountStatus.value = 'ready'
+    if (cloud === 'web') setLogoutPending(false)
+    if (result.revoked === false) error.value = '已退出本机，云端暂时无法撤销本次会话'
   }
 
   function logout() {
     return enqueue(async () => {
-      try {
-        if (session) await authorized(auth + 'logout', {})
-      } finally {
-        remember()
+      if (cloud === 'web') {
+        setLogoutPending(true)
+        remember(null)
       }
+      await finishLogout()
     })
   }
 
   async function call(action: string, data: object = {}) {
     const payload = { action, data }
-    const value = cloud
-      ? (await authorized<{ data: Profile }>('/mobile/v1/personal', payload)).data
-      : await post<Profile>('/desktop/personal', payload)
+    let value: Profile
+    if (cloud) {
+      if (!email.value || logoutPending.value || (cloud === 'web' && storedLogout()))
+        throw new Error('请登录个人空间')
+      try {
+        value = (await accountPost<{ data: Profile }>('personal', { ...payload, email: email.value })).data
+      } catch (problem) {
+        if (problem instanceof ApiError && ['invalid_session', 'account_changed'].includes(problem.code)) {
+          remember(null)
+          if (problem.code === 'account_changed') accountStatus.value = 'unavailable'
+        }
+        throw problem
+      }
+    } else {
+      value = await post<Profile>('/desktop/personal', payload)
+    }
     profile.value = value
     if (action === 'avatar.get') avatar.value = value.avatar
     return value
   }
 
+  function serialize<T,>(work: () => Promise<T>) {
+    const request = pending.then(work)
+    pending = request.then(() => {}, () => {})
+    return request
+  }
+
   function enqueue(work: () => Promise<void>) {
-    const request = pending.then(async () => {
+    return serialize(async () => {
       error.value = ''
       try {
         await work()
@@ -163,8 +198,6 @@ export const usePersonal = defineStore('desktop-personal', () => {
         error.value = e instanceof Error ? e.message : '个人空间操作失败，请重试'
       }
     })
-    pending = request
-    return request
   }
 
   function updateProfile(work: () => Promise<void>) {
@@ -194,11 +227,30 @@ export const usePersonal = defineStore('desktop-personal', () => {
     })
   }
 
+  async function loadProfile() {
+    const value = await call('profile.get')
+    if (value.active) await call('avatar.get')
+  }
+
   function load() {
-    if (cloud && !session) return Promise.resolve()
     return updateProfile(async () => {
-      const value = await call('profile.get')
-      if (value.active) await call('avatar.get')
+      if (cloud) {
+        if (logoutPending.value || (cloud === 'web' && storedLogout())) {
+          await finishLogout()
+          return
+        }
+        try {
+          const status = await api<Session>('/account/auth/session', accountOptions())
+          if (logoutPending.value || (cloud === 'web' && storedLogout())) return
+          remember(status.email)
+          accountStatus.value = 'ready'
+        } catch (problem) {
+          accountStatus.value = 'unavailable'
+          throw problem
+        }
+        if (!email.value) return
+      }
+      await loadProfile()
     })
   }
 
@@ -253,7 +305,10 @@ export const usePersonal = defineStore('desktop-personal', () => {
     marksPending,
     email,
     recoveryCode,
+    accountStatus,
+    logoutPending,
     configureCloud,
+    syncLogout,
     sendCode,
     signIn,
     logout,

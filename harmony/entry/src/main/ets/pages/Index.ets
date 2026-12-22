@@ -66,7 +66,6 @@ struct Index {
     if (this.previousForeground !== this.view.foreground) {
       this.previousForeground = this.view.foreground;
       if (!this.view.foreground) this.stopPoll();
-      else if (this.screen === 'mine') void this.attempt(() => music.loadProfile());
       else this.load(true);
     }
     const index = this.currentLyric();

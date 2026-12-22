@@ -129,23 +129,33 @@ class TokenStore(context: Context) {
         }
     }
 
-    fun load(): AccountTokens? = runCatching {
-        val saved = prefs.getString("session", null) ?: return null
-        val bytes = Base64.decode(saved, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-        AccountTokens.read(JSONObject(cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString()))
-    }.getOrNull()
-
-    fun save(tokens: AccountTokens?) {
-        if (tokens == null) {
-            prefs.edit().remove("session").apply()
-            return
+    suspend fun load(): AccountTokens? = withContext(Dispatchers.IO) {
+        val saved = prefs.getString("session", null) ?: return@withContext null
+        try {
+            val bytes = Base64.decode(saved, Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+            AccountTokens.read(JSONObject(cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString()))
+        } catch (error: Exception) {
+            throw MusicError(503, "credential_store", "暂时无法读取本机登录，请稍后重试")
         }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val bytes = cipher.iv + cipher.doFinal(tokens.json().toString().toByteArray())
-        prefs.edit().putString("session", Base64.encodeToString(bytes, Base64.NO_WRAP)).apply()
+    }
+
+    suspend fun save(tokens: AccountTokens?) = withContext(Dispatchers.IO) {
+        try {
+            val edit = prefs.edit()
+            if (tokens == null) {
+                edit.remove("session")
+            } else {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, key())
+                val bytes = cipher.iv + cipher.doFinal(tokens.json().toString().toByteArray())
+                edit.putString("session", Base64.encodeToString(bytes, Base64.NO_WRAP))
+            }
+            check(edit.commit())
+        } catch (error: Exception) {
+            throw MusicError(503, "credential_store", "无法更新本机登录，请检查设备存储")
+        }
     }
 }
 

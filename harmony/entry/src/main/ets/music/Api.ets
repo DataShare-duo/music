@@ -1,6 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { asset } from '@kit.AssetStoreKit';
 import { util } from '@kit.ArkTS';
+import { BusinessError } from '@kit.BasicServicesKit';
 
 export const ORIGIN: string = 'https://music-share.bot.cd';
 export const SOURCES: string[] = ['kuwo', 'netease', 'kugou'];
@@ -241,6 +242,7 @@ export class MusicApi {
 }
 
 export class TokenStore {
+  private readonly notFound: number = 24000002;
   private alias: Uint8Array = new util.TextEncoder().encodeInto('com.datashare.music.session');
 
   async load(): Promise<Tokens | undefined> {
@@ -253,7 +255,11 @@ export class TokenStore {
       if (value instanceof Uint8Array) {
         return JSON.parse(util.TextDecoder.create('utf-8').decodeToString(value)) as Tokens;
       }
-    } catch (_) { }
+    } catch (error) {
+      if ((error as BusinessError).code !== this.notFound) {
+        throw new ApiError(503, 'credential_store', '暂时无法读取本机登录，请稍后重试');
+      }
+    }
     return undefined;
   }
 
@@ -261,16 +267,25 @@ export class TokenStore {
     const query: asset.AssetMap = new Map();
     query.set(asset.Tag.ALIAS, this.alias);
     if (!tokens) {
-      try { await asset.remove(query); } catch (_) { }
+      try { await asset.remove(query); }
+      catch (error) {
+        if ((error as BusinessError).code !== this.notFound) {
+          throw new ApiError(503, 'credential_store', '无法清除本机登录，请检查设备存储');
+        }
+      }
       return;
     }
     const saved: Tokens = { email: tokens.email, access_token: tokens.access_token, refresh_token: tokens.refresh_token };
     const data: asset.AssetMap = new Map();
     data.set(asset.Tag.SECRET, new util.TextEncoder().encodeInto(JSON.stringify(saved)));
     try { await asset.update(query, data); }
-    catch (_) {
+    catch (error) {
+      if ((error as BusinessError).code !== this.notFound) {
+        throw new ApiError(503, 'credential_store', '无法保存本机登录，请检查设备存储');
+      }
       data.set(asset.Tag.ALIAS, this.alias);
-      await asset.add(data);
+      try { await asset.add(data); }
+      catch (_) { throw new ApiError(503, 'credential_store', '无法保存本机登录，请检查设备存储'); }
     }
   }
 }

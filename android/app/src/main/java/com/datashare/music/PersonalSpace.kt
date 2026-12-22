@@ -5,16 +5,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 class PersonalSpace(context: Context, private val api: MusicApi) {
     private val store = TokenStore(context)
     private val lock = Mutex()
-    private var tokens = store.load()
-    var email by mutableStateOf(tokens?.email.orEmpty())
+    private var restored = false
+    private var tokens: AccountTokens? = null
+    var email by mutableStateOf("")
         private set
     var profile by mutableStateOf(JSONObject())
         private set
@@ -30,10 +34,11 @@ class PersonalSpace(context: Context, private val api: MusicApi) {
     fun dismissRecovery() { recoveryCode = "" }
     fun cancelRegistration() { registration = ""; pendingEmail = "" }
 
-    private fun keep(value: JSONObject) {
+    private suspend fun keep(value: JSONObject) {
         val next = AccountTokens.read(value)
         store.save(next)
         tokens = next
+        restored = true
         email = next.email
     }
 
@@ -56,7 +61,7 @@ class PersonalSpace(context: Context, private val api: MusicApi) {
         establish(api.request(if (recovery == null) "/auth/login" else "/auth/recover", body))
     }
 
-    private fun establish(value: JSONObject) {
+    private suspend fun establish(value: JSONObject) {
         keep(value)
         profile = JSONObject()
         avatar = ""
@@ -64,9 +69,10 @@ class PersonalSpace(context: Context, private val api: MusicApi) {
         cancelRegistration()
     }
 
-    private fun forget() {
+    private suspend fun forget() = withContext(NonCancellable) {
         store.save(null)
         tokens = null
+        restored = true
         email = ""
         profile = JSONObject()
         avatar = ""
@@ -78,11 +84,11 @@ class PersonalSpace(context: Context, private val api: MusicApi) {
         return try {
             api.request(path, body, current.access)
         } catch (error: MusicError) {
-            if (error.status != 401) throw error
+            if (error.code != "invalid_session") throw error
             try {
-                keep(api.request("/auth/refresh", obj("refresh_token" to current.refresh)))
+                keep(api.request("/auth/resume", obj("refresh_token" to current.refresh)))
             } catch (refreshError: MusicError) {
-                if (refreshError.status == 401) forget()
+                if (refreshError.code == "invalid_session") forget()
                 throw refreshError
             }
             api.request(path, body, checkNotNull(tokens).access)
@@ -90,9 +96,16 @@ class PersonalSpace(context: Context, private val api: MusicApi) {
     }
 
     suspend fun logout() = lock.withLock {
+        val current = tokens
+        forget()
+        if (current == null) return@withLock
         try {
-            if (tokens != null) authorized("/auth/logout", JSONObject())
-        } finally { forget() }
+            api.request("/auth/revoke", obj("refresh_token" to current.refresh))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            throw MusicError(503, "revoke_failed", "已退出本机，云端暂时无法撤销本次会话")
+        }
     }
 
     suspend fun checkIdentity(): String = lock.withLock {
@@ -106,6 +119,11 @@ class PersonalSpace(context: Context, private val api: MusicApi) {
     }
 
     suspend fun load() = lock.withLock {
+        if (!restored) {
+            tokens = store.load()
+            email = tokens?.email.orEmpty()
+            restored = true
+        }
         if (tokens != null) avatar = personal("avatar.get").text("avatar")
     }
 
