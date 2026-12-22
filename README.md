@@ -6,6 +6,16 @@
 
 ## 1、用户界面与使用
 
+### 客户端下载
+
+三个安装包均在 [GitHub Release v0.2.0](https://github.com/DataShare-duo/music/releases/tag/v0.2.0)
+
+| 平台 | 安装包 | 使用条件 |
+| ---- | ------ | -------- |
+| Windows 11 x64 | [Windows v0.2.0 EXE](https://github.com/DataShare-duo/music/releases/download/v0.2.0/Tingjian-Windows-x64-v0.2.0.exe) | 需要 WebView2 Runtime |
+| Android 8.0 及以上 | [Android v1.0.0 APK](https://github.com/DataShare-duo/music/releases/download/v0.2.0/Tingjian-Android-v1.0.0-test.apk) | 已签名测试包，也适用于支持 APK 的鸿蒙设备 |
+| 鸿蒙 5 / 6 | [鸿蒙 v1.0.0 HAP](https://github.com/DataShare-duo/music/releases/download/v0.2.0/Tingjian-HarmonyOS-v1.0.0-unsigned.hap) | 未签名，需在 DevEco Studio 完成调试签名后安装 |
+
 ### Windows 桌面版 v0.2.0
 
 - 支持在酷我、网易云和酷狗搜索并播放歌曲，访客可直接使用
