@@ -21,7 +21,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
 from music.api.desktop import router as desktop_router
-from music.application import create_app, migrate
+from music.api.desktop_cloud import router as cloud_router
+from music.application import APP_SOURCES, create_app, migrate
 from music.core.config import ROOT, Settings
 
 TITLE = "听见音乐"
@@ -46,8 +47,9 @@ def create_desktop_app(db_path: Path, frontend_dist: Path) -> FastAPI:
     )
     web_assets = StaticFiles(directory=settings.frontend_dist, html=True)
     migrate(settings.database_url, use_environment=False)
-    app = create_app(settings=settings)
+    app = create_app(settings=settings, sources=APP_SOURCES)
     app.include_router(desktop_router)
+    app.include_router(cloud_router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[LOOPBACK])
     app.mount("/", web_assets, name="desktop")
     return app
@@ -207,7 +209,9 @@ def main() -> int:
                 level=logging.INFO,
                 format="%(asctime)s %(levelname)s %(name)s %(message)s",
                 handlers=[
-                    RotatingFileHandler(log_file, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+                    RotatingFileHandler(
+                        log_file, maxBytes=1_000_000, backupCount=2, encoding="utf-8"
+                    )
                 ],
                 force=True,
             )

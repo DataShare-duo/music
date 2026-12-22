@@ -46,10 +46,11 @@ class MusicService(CatalogService):
             await self.set_cache(key, value, self.settings.failure_cooldown)
 
     async def _refresh_all_search(self, key, query, page, cached):
-        # Four results from each source form a true 20-candidate aggregate page.
+        # Interleave a bounded number of results from each enabled source.
         previous = cached.value if cached else {}
         by_source = {
-            source: list(previous.get("by_source", {}).get(source, [])) for source in SOURCE_NAMES
+            source: list(previous.get("by_source", {}).get(source, []))
+            for source in self.source_names
         }
         states = {
             source: {
@@ -59,7 +60,7 @@ class MusicService(CatalogService):
                 "count": 0,
                 "stale": bool(by_source[source]),
             }
-            for source, name in SOURCE_NAMES.items()
+            for source, name in self.source_names.items()
         }
         more, errors = {}, {}
 
@@ -69,7 +70,7 @@ class MusicService(CatalogService):
                     dict.fromkeys(
                         track
                         for index in range(4)
-                        for source in SOURCE_NAMES
+                        for source in self.source_names
                         for track in by_source[source][index : index + 1]
                     )
                 )
@@ -112,13 +113,17 @@ class MusicService(CatalogService):
 
         await publish()
         async with asyncio.TaskGroup() as group:
-            for source in SOURCE_NAMES:
+            for source in self.source_names:
                 group.create_task(one(source))
 
+    def search_key(self, source, query, page):
+        prefix = self.catalog_key + ":" if self.restricted_sources else ""
+        return "search:" + hashlib.sha256(f"{prefix}{source}:{query}:{page}".encode()).hexdigest()
+
     async def search(self, source, query, page):
-        if source != "all" and source not in SOURCE_NAMES:
+        if source != "all" and source not in self.source_names:
             raise AppError("invalid_source", "不支持的音乐来源", 400)
-        key = "search:" + hashlib.sha256(f"{source}:{query}:{page}".encode()).hexdigest()
+        key = self.search_key(source, query, page)
         async with self.locks.get(key):
             cached = await self.cache(key)
             task = self.search_tasks.get(key)
@@ -188,7 +193,7 @@ class MusicService(CatalogService):
         )
 
     async def home(self, ids=None, *, refill=False):
-        cached = await self.cache("catalog:all")
+        cached = await self.cache(self.catalog_key)
         items = await self.songs(home=True)
         if (not self.catalog_task or self.catalog_task.done()) and (
             not cached
@@ -243,7 +248,7 @@ class MusicService(CatalogService):
     async def maintain_catalog(self):
         if self.closing or (self.catalog_task and not self.catalog_task.done()):
             return
-        cached = await self.cache("catalog:all")
+        cached = await self.cache(self.catalog_key)
         if not cached or cached.value.get("network_failed"):
             return
         if (now() - cached.updated_at).total_seconds() < self.settings.failure_cooldown:
@@ -252,7 +257,11 @@ class MusicService(CatalogService):
             count = await db.scalar(
                 select(func.count())
                 .select_from(Song)
-                .where(Song.recommended.is_(True), Song.verification_state == "available")
+                .where(
+                    Song.source.in_(self.source_names),
+                    Song.recommended.is_(True),
+                    Song.verification_state == "available",
+                )
             )
         if (
             count < self.settings.catalog_target
@@ -264,13 +273,13 @@ class MusicService(CatalogService):
             )
 
     async def refresh_catalog(self):
-        async with self.locks.get("catalog:all"):
-            cached = await self.cache("catalog:all")
+        async with self.locks.get(self.catalog_key):
+            cached = await self.cache(self.catalog_key)
             cursor = int(cached.value.get("next_cursor", 0)) if cached else 0
-            sources, keywords = list(SOURCE_NAMES), self.settings.keywords
+            sources, keywords = list(self.source_names), self.settings.keywords
             if not keywords:
                 await self.set_cache(
-                    "catalog:all",
+                    self.catalog_key,
                     {"failed": True, "message": "请配置推荐关键词"},
                     self.settings.failure_cooldown,
                 )
@@ -283,6 +292,7 @@ class MusicService(CatalogService):
                         select(func.count())
                         .select_from(Song)
                         .where(
+                            Song.source.in_(self.source_names),
                             Song.recommended.is_(True),
                             Song.verification_state.in_(("pending", "verifying")),
                         )
@@ -310,7 +320,11 @@ class MusicService(CatalogService):
                     count = await db.scalar(
                         select(func.count())
                         .select_from(Song)
-                        .where(Song.recommended.is_(True), Song.verification_state == "available")
+                        .where(
+                            Song.source.in_(self.source_names),
+                            Song.recommended.is_(True),
+                            Song.verification_state == "available",
+                        )
                     )
                 if count >= self.settings.catalog_target:
                     break
@@ -325,7 +339,7 @@ class MusicService(CatalogService):
             if failed:
                 value["message"] = "推荐音源暂不可用，系统会在冷却后继续采集"
             await self.set_cache(
-                "catalog:all",
+                self.catalog_key,
                 value,
                 self.settings.catalog_ttl
                 if count >= self.settings.catalog_target and not failed
@@ -416,6 +430,10 @@ class MusicService(CatalogService):
                         )
                     return self.playback_view(old)
                 song = await db.get(Song, song_id)
+                if self.restricted_sources and song and song.source not in self.source_names:
+                    raise AppError(
+                        "invalid_source", "该歌曲的来源已停用", 400, song_id=song_id, hidden=True
+                    )
                 if not song or song.verification_state != "available":
                     raise AppError(
                         "full_audio_unavailable",
@@ -517,6 +535,12 @@ class MusicService(CatalogService):
             pb = await db.get(Playback, playback_id)
             if not pb:
                 raise AppError("playback_not_found", "播放会话不存在", 404, playback_id)
+            if self.restricted_sources:
+                source = await db.scalar(select(Song.source).where(Song.id == pb.song_id))
+                if source not in self.source_names or (
+                    pb.play_source and pb.play_source not in self.source_names
+                ):
+                    raise AppError("invalid_source", "该播放会话的音源已停用", 410, playback_id)
             if transport and pb.transport != transport:
                 raise AppError(
                     "playback_transport_mismatch", "播放会话不属于当前播放通道", 409, playback_id

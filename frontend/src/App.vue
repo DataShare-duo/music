@@ -37,15 +37,15 @@ import DesktopPlayer from './components/DesktopPlayer.vue'
 import DesktopShare from './components/DesktopShare.vue'
 import { useDesktopMediaSession } from './media-session'
 
-const props = defineProps<{ desktop?: boolean; cloud?: boolean }>()
+const props = defineProps<{ desktop?: boolean; cloud?: boolean; local?: boolean }>()
 const personal = usePersonal()
 if (props.cloud) personal.configureCloud()
-const webSources = ['soda', 'netease', 'kuwo'] as const
+const webSources = ['kuwo', 'netease', 'kugou'] as const
 const player = usePlayer(),
   mode = ref<'home' | 'search' | 'mine' | 'diagnostics'>('home'),
   query = ref(''),
   searched = ref(''),
-  source = ref<Source>('soda'),
+  source = ref<Source>('kuwo'),
   sources = ref<ProviderSource[]>([]),
   result = ref<SongList | null>(null),
   loading = ref(false),
@@ -266,7 +266,7 @@ onUnmounted(() => {
             <Link2 :size="17" />打开分享
           </button>
         </nav>
-        <CloudAccount v-if="cloud && mode === 'mine'" />
+        <CloudAccount v-if="cloud && mode === 'mine'" :import-legacy="local" />
         <DesktopLibrary
           v-if="mode === 'mine' && (!cloud || personal.active)"
           @expand="playerOpen = true"
@@ -346,7 +346,7 @@ onUnmounted(() => {
                   mode === 'home'
                     ? '热门关键词推荐 · 仅展示已验证完整版'
                     : desktop
-                      ? '统一检索五个音源 · 仅展示已验证完整版'
+                      ? '统一检索酷我、网易云和酷狗 · 仅展示已验证完整版'
                       : '选择音乐来源，找到你想听的版本'
                 }}
               </p>

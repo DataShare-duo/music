@@ -36,8 +36,9 @@ class VerifiedAudio:
 
 
 class FullAudioResolver:
-    def __init__(self, providers, probe, settings):
+    def __init__(self, providers, probe, settings, *, sources=None):
         self.providers, self.probe, self.settings = providers, probe, settings
+        self.sources = sources
 
     async def resolve(self, original: Track, preferred: Track | None = None, only_preferred=False):
         errors = []
@@ -49,6 +50,8 @@ class FullAudioResolver:
                 )
 
                 async def verify(track):
+                    if self.sources and track.source not in self.sources:
+                        return None
                     key = (track.source, track.source_track_id)
                     if key in attempted:
                         return None
@@ -86,7 +89,11 @@ class FullAudioResolver:
                     if result := await verify(original):
                         return result
                     for source in self.settings.fallback_sources:
-                        if source == original.source or source not in self.providers.providers:
+                        if (
+                            source == original.source
+                            or source not in self.providers.providers
+                            or (self.sources and source not in self.sources)
+                        ):
                             continue
                         try:
                             candidates = await self.providers.search(

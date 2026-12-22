@@ -19,7 +19,7 @@ router.include_router(catalog_router)
 router.include_router(playback_router)
 public_pages = APIRouter(include_in_schema=False)
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
-Source = Literal["soda", "qq", "kugou", "netease", "kuwo"]
+Source = Literal["kuwo", "netease", "kugou"]
 
 
 class Login(BaseModel):
@@ -51,7 +51,9 @@ class Refresh(BaseModel):
 
 class PersonalAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["profile.get", "mark.set", "history.sync", "avatar.get", "avatar.set"]
+    action: Literal[
+        "profile.get", "profile.import", "mark.set", "history.sync", "avatar.get", "avatar.set"
+    ]
     data: dict[str, Any] = Field(default_factory=dict)
 
 

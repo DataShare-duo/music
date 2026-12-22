@@ -130,7 +130,7 @@ it('retains source selection on search without the removed explanatory strip', a
   expect(toolbar).not.toBeNull()
   expect(
     [...toolbar.querySelectorAll('button')].map((button) => button.textContent?.trim()),
-  ).toEqual(['汽水音乐', '网易云音乐', '酷我音乐'])
+  ).toEqual(['酷我音乐', '网易云音乐', '酷狗音乐'])
   expect(toolbar.textContent).not.toContain('多源验证')
 })
 
@@ -338,7 +338,7 @@ it('submits using the visible search button inside the page content', async () =
     vi
       .mocked(api)
       .mock.calls.some(
-        ([path]) => path === '/search?q=%E5%9B%9B%E5%9D%97%E4%BA%94&source=soda&page=1',
+        ([path]) => path === '/search?q=%E5%9B%9B%E5%9D%97%E4%BA%94&source=kuwo&page=1',
       ),
   ).toBe(true)
   expect(root.querySelector('.songs h2')?.textContent).toContain('四块五')

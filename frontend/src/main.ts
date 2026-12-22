@@ -2,7 +2,6 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import './style.css'
-const cloud = import.meta.env.MODE === 'public'
-createApp(App, { desktop: cloud || import.meta.env.MODE === 'desktop', cloud })
-  .use(createPinia())
-  .mount('#app')
+const local = import.meta.env.MODE === 'desktop'
+const cloud = import.meta.env.MODE === 'public' || local
+createApp(App, { desktop: cloud, cloud, local }).use(createPinia()).mount('#app')

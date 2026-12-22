@@ -40,11 +40,23 @@ def migrate(url, *, use_environment=True):
     command.upgrade(config, "head")
 
 
+APP_SOURCES = ("kuwo", "netease", "kugou")
+
+
 def create_app(
-    settings=None, providers=None, proxy=None, migrate_on_start=None, probe=None, mailer=None
+    settings=None,
+    providers=None,
+    proxy=None,
+    migrate_on_start=None,
+    probe=None,
+    mailer=None,
+    *,
+    sources=None,
 ):
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = settings or Settings()
+    if settings.mobile_public:
+        sources = APP_SOURCES
     if migrate_on_start is None:
         migrate_on_start = settings.auto_migrate
     db = Database(
@@ -55,10 +67,14 @@ def create_app(
         db,
         providers
         or ProviderManager(
-            settings.provider_concurrency, settings.network_timeout, settings.provider_queue_size
+            settings.provider_concurrency,
+            settings.network_timeout,
+            settings.provider_queue_size,
+            sources,
         ),
         settings,
         probe or AudioProbe(audio_proxy, settings.full_audio_verify_concurrency),
+        sources=sources,
     )
 
     @asynccontextmanager

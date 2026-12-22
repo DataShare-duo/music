@@ -453,8 +453,10 @@ class OfficialProvider:
 
 
 class ProviderManager:
-    def __init__(self, concurrency: int = 3, timeout: float = 12, queue_size: int = 6):
-        self.providers = {key: OfficialProvider(key, timeout) for key in SOURCE_NAMES}
+    def __init__(
+        self, concurrency: int = 3, timeout: float = 12, queue_size: int = 6, sources=None
+    ):
+        self.providers = {key: OfficialProvider(key, timeout) for key in (sources or SOURCE_NAMES)}
         self.executor = BoundedExecutor(concurrency, queue_size, "music-platform")
 
     async def _call(self, source: str, method: str, *args):

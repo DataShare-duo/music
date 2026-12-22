@@ -34,10 +34,13 @@ def track_of(song):
 
 
 class CatalogService:
-    def __init__(self, db, providers, settings, probe):
+    def __init__(self, db, providers, settings, probe, *, sources=None):
         self.db, self.providers, self.settings, self.probe = db, providers, settings, probe
+        self.source_names = {key: SOURCE_NAMES[key] for key in (sources or SOURCE_NAMES)}
+        self.restricted_sources = sources is not None
+        self.catalog_key = "catalog:" + (",".join(self.source_names) if sources else "all")
         self.locks = Locks()
-        self.verifier = FullAudioResolver(providers, probe, settings)
+        self.verifier = FullAudioResolver(providers, probe, settings, sources=sources)
         self.catalog_task = None
         self.search_tasks = {}
         self.search_source_slots = asyncio.Semaphore(min(2, settings.provider_concurrency))
@@ -55,6 +58,16 @@ class CatalogService:
                 .where(Song.verification_state == "verifying")
                 .values(verification_state="pending")
             )
+            if self.restricted_sources:
+                await db.execute(
+                    update(Song)
+                    .where(
+                        Song.source.in_(self.source_names),
+                        Song.verification_state == "available",
+                        Song.verified_track["source"].as_string().not_in(self.source_names),
+                    )
+                    .values(verification_state="pending", next_check_at=None)
+                )
             await db.commit()
         self.worker_tasks = [
             asyncio.create_task(self._worker(), name=f"full-audio-worker-{i}")
@@ -117,6 +130,7 @@ class CatalogService:
                 await db.scalars(
                     select(Song.id)
                     .where(or_(Song.verification_state == "pending", Song.next_check_at <= now()))
+                    .where(Song.source.in_(self.source_names))
                     .where(Song.id.not_in(self.scheduled))
                     .order_by(utc_expression(Song.next_check_at), Song.id)
                     .limit(room)
@@ -137,6 +151,7 @@ class CatalogService:
                         select(Song)
                         .where(
                             Song.id.in_(ids),
+                            Song.source.in_(self.source_names),
                             Song.id.not_in(self.scheduled),
                             or_(Song.verification_state == "pending", Song.next_check_at <= now()),
                         )
@@ -274,7 +289,11 @@ class CatalogService:
         ids = []
         async with self.db.sessions() as db:
             for track in tracks:
-                if not track.title or not track.source_track_id:
+                if (
+                    not track.title
+                    or not track.source_track_id
+                    or track.source not in self.source_names
+                ):
                     continue
                 values = asdict(track)
                 values.update(recommended=recommended, updated_at=now())
@@ -325,11 +344,16 @@ class CatalogService:
                 select(Song, SongStats)
                 .join(SongStats)
                 .where(
+                    Song.source.in_(self.source_names),
                     Song.verification_state == "available",
                     Song.verified_track.is_not(None),
                     Song.audio_duration > 0,
                 )
             )
+            if self.restricted_sources:
+                query = query.where(
+                    Song.verified_track["source"].as_string().in_(self.source_names)
+                )
             if home:
                 query = (
                     query.where(Song.recommended.is_(True))
@@ -360,7 +384,11 @@ class CatalogService:
 
     async def progress(self, ids=None, home=False):
         async with self.db.sessions() as db:
-            query = select(Song.verification_state, func.count()).group_by(Song.verification_state)
+            query = (
+                select(Song.verification_state, func.count())
+                .where(Song.source.in_(self.source_names))
+                .group_by(Song.verification_state)
+            )
             if home:
                 query = query.where(Song.recommended.is_(True))
             elif ids is not None:

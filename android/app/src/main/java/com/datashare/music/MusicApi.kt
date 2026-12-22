@@ -5,6 +5,7 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -18,7 +19,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-val sources = setOf("soda", "qq", "kugou", "netease", "kuwo")
+val sources = setOf("kuwo", "netease", "kugou")
 
 fun obj(vararg entries: Pair<String, Any?>): JSONObject =
     JSONObject().apply { entries.forEach { (key, value) -> put(key, value ?: JSONObject.NULL) } }
@@ -38,8 +39,6 @@ data class Song(
     val key get() = "$source:$trackId"
     val sourceName get() = actualSource.ifEmpty {
         when (source) {
-            "soda" -> "汽水"
-            "qq" -> "QQ 音乐"
             "kugou" -> "酷狗"
             "netease" -> "网易云"
             "kuwo" -> "酷我"
@@ -98,6 +97,9 @@ class MusicApi {
                         connection.getHeaderField("Retry-After")?.toLongOrNull() ?: 0)
                 }
                 value
+            } catch (error: IOException) {
+                if (error !is MusicError) Log.w("TingjianMusic", "Network failure: " + error.javaClass.simpleName)
+                throw error
             } finally {
                 connection.disconnect()
             }

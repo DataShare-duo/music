@@ -2,7 +2,6 @@ from fastapi import APIRouter, Query, Request
 from sqlalchemy import text
 
 from music.core.streaming import stream_audio
-from music.providers.official import SOURCE_NAMES
 from music.schemas.api import CreatePlayback, PlaybackView, RefreshPlayback, SongList
 
 router = APIRouter(prefix="/api")
@@ -19,7 +18,7 @@ async def sources(request: Request):
             "status": "not_checked",
             "note": "仅公开音频，实际可用性以请求结果为准",
         }
-        for key, name in SOURCE_NAMES.items()
+        for key, name in request.app.state.service.source_names.items()
     ]
 
 

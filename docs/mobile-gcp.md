@@ -1,6 +1,6 @@
 # 听见音乐移动端和 Google Cloud
 
-Web、Android 和鸿蒙均可直接搜索和播放，登录后使用同一个邮箱账号同步头像、收藏、喜欢、最近播放及搜索历史
+Web、Android、鸿蒙和 Windows 桌面版均可直接搜索和播放。四端支持酷我、网易云和酷狗，登录后使用同一个邮箱账号同步头像、收藏、喜欢、最近播放及搜索历史
 
 ## 构建与安装
 
@@ -9,6 +9,7 @@ Web、Android 和鸿蒙均可直接搜索和播放，登录后使用同一个邮
 | Web | Node.js 22，使用仓库中的 npm 锁文件 | Google Cloud Compose 中的 Web 镜像 |
 | Android | JDK 17、Android SDK API 36、仓库中的 Gradle Wrapper | Android 8.0 及以上的签名测试 APK |
 | 鸿蒙 | DevEco Studio 6、HarmonyOS SDK API 20、华为测试签名 | 鸿蒙 5.0 及以上的设备测试 HAP |
+| Windows | Python 3.13、uv、Node.js 22、Windows x64 | `scripts/build-desktop.ps1` 生成的桌面 EXE |
 
 Windows 上请从纯 ASCII 路径构建 Android，例如将 `android` 复制到 `C:\work\tingjian-android`，并把 `ANDROID_HOME` 指向纯 ASCII 路径下的 SDK
 
@@ -65,6 +66,6 @@ MUSIC_SMTP_PASSWORD=填写发信授权码
 ## 验收
 
 - 运行 `uv run pytest -q`、`npm --prefix miniprogram test`、`npm --prefix frontend test` 及 `npm --prefix frontend run build -- --mode public`
-- 检查 TLS、`/api/health`、五音源搜索、直连音频会话、`/song` 的分享预览和匿名 Web 播放
+- 检查 TLS、`/api/health`、三音源搜索、直连音频会话、`/song` 的分享预览和匿名 Web 播放
 - 使用已连接的 Android 与鸿蒙真机验证系统媒体控制、锁屏跨曲、上下划和同步歌词，并用同一个已验证邮箱在两个设备上检查收藏和历史同步
 - Android 域名关联需要从包签名提取 SHA-256 指纹，将冒号分隔的指纹设置为 `MUSIC_ANDROID_CERT_SHA256`。鸿蒙可通过分享预览页的「在听见 App 打开」进入单曲落地页

@@ -174,6 +174,8 @@ class PersonalService:
                     raise AppError("profile_required", "请先启用个人空间", 409)
                 if action == "profile.enable":
                     user.updated_at = now()
+                elif action == "profile.import":
+                    await self._import_profile(db, user, data)
                 elif action == "mark.set":
                     await self._mark(db, user, data)
                 elif action == "history.sync":
@@ -203,6 +205,41 @@ class PersonalService:
                 user.updated_at = now()
                 await db.commit()
                 return await self._view(db, key)
+
+    async def _import_profile(self, db, user, data):
+        for kind in ("favorite", "like"):
+            entries = data.get(kind, [])
+            if not isinstance(entries, list) or len(entries) > MARK_LIMIT:
+                raise AppError("invalid_input", "导入的收藏或喜欢列表无效", 400)
+            existing = await db.scalars(
+                select(UserMark).where(
+                    UserMark.user_key == user.user_key,
+                    UserMark.kind == kind,
+                )
+            )
+            keys = {f"{row.source}:{row.source_track_id}" for row in existing}
+            for entry in entries:
+                if len(keys) >= MARK_LIMIT:
+                    break
+                song = _song(entry.get("song"))
+                key = _song_key(song)
+                if key in keys:
+                    continue
+                updated_at = datetime.fromtimestamp(float(entry.get("at")) / 1000, UTC)
+                db.add(UserMark(user_key=user.user_key, kind=kind, updated_at=updated_at, **song))
+                keys.add(key)
+        for kind, limit in (("search", SEARCH_LIMIT), ("recent", RECENT_LIMIT)):
+            entries = data.get(kind, [])
+            if not isinstance(entries, list) or len(entries) > limit:
+                raise AppError("invalid_input", "导入的历史记录无效", 400)
+            state = await self._history_state(db, user.user_key, kind)
+            operations = []
+            for entry in entries:
+                key = _text(entry.get("key"), "历史键", 220)
+                time_ms = float(entry.get("at"))
+                id_ = user_key("desktop-import", f"{kind}:{key}:{time_ms}")
+                operations.append({**entry, "type": "put", "id": id_, "at": time_ms})
+            await self._history(db, user, {"kind": kind, "epoch": state.epoch, "ops": operations})
 
     async def _mark(self, db, user, data):
         kind = data.get("kind")

@@ -1,7 +1,6 @@
 """Restore stable platform identities without trusting client metadata."""
 
 import asyncio
-import hashlib
 
 from sqlalchemy import select
 
@@ -21,7 +20,7 @@ async def restore_with_timeout(service, source, track_id, query_hint):
 
 
 async def restore_song(service, source, track_id, hint):
-    if source not in service.providers.providers:
+    if source not in service.source_names or source not in service.providers.providers:
         raise AppError("invalid_source", "不支持的音乐来源", 400)
     key = f"restore:{source}:{track_id}"
     async with service.locks.get(key):
@@ -42,7 +41,7 @@ async def restore_song(service, source, track_id, hint):
             async with asyncio.timeout(service.settings.full_audio_verify_timeout):
                 await service.search(source, hint, 1)
                 # Wait only for metadata, not for audio verification of the whole search batch.
-                search_key = "search:" + hashlib.sha256(f"{source}:{hint}:1".encode()).hexdigest()
+                search_key = service.search_key(source, hint, 1)
                 task = service.search_tasks.get(search_key)
                 if task:
                     await asyncio.shield(task)

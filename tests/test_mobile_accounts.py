@@ -38,7 +38,16 @@ async def test_public_mobile_registration_and_personal_isolation(tmp_path, monke
         ) as client,
     ):
         assert (await client.get("/api/health")).json() == {"status": "ok", "database": "ok"}
-        assert (await client.get(PREFIX + "/sources")).status_code == 200
+        sources = await client.get(PREFIX + "/sources")
+        assert [item["id"] for item in sources.json() if item["enabled"]] == [
+            "kuwo",
+            "netease",
+            "kugou",
+        ]
+        for removed in ("soda", "qq"):
+            assert (
+                await client.get(PREFIX + "/search", params={"source": removed, "q": "歌曲"})
+            ).status_code == 400
         assert (await client.get("/api/sources")).status_code == 200
         assert (await client.get("/api/miniprogram/identity")).status_code == 404
         assert (
@@ -103,6 +112,16 @@ async def test_public_mobile_registration_and_personal_isolation(tmp_path, monke
         assert marked.json()["data"]["favorite"][0]["key"] == "soda:42"
         assert (await personal(bob, "profile.get")).json()["data"]["favorite"] == []
         assert (await personal(bob, "profile.get", userKey="alice")).status_code == 400
+        old_data = {
+            "favorite": [{"song": song, "at": 1700000000000}],
+            "search": [{"key": "旧搜索", "query": "旧搜索", "at": 1700000000000}],
+        }
+        for _ in range(2):
+            merged = await personal(bob, "profile.import", **old_data)
+            assert [entry["key"] for entry in merged.json()["data"]["favorite"]] == ["soda:42"]
+            assert [entry["key"] for entry in merged.json()["data"]["search"]["items"]] == [
+                "旧搜索"
+            ]
 
         rotated = await client.post(
             PREFIX + "/auth/refresh", json={"refresh_token": alice["refresh_token"]}
@@ -123,6 +142,6 @@ async def test_public_mobile_registration_and_personal_isolation(tmp_path, monke
         assert (await personal(recovered.json(), "profile.get")).json()["data"]["favorite"]
 
         page = await client.get(
-            "/song", params={"s": "soda", "t": "42", "q": "<song>", "a": "歌手"}
+            "/song", params={"s": "kugou", "t": "42", "q": "<song>", "a": "歌手"}
         )
         assert page.status_code == 200 and "&lt;song&gt;" in page.text and "<song>" not in page.text

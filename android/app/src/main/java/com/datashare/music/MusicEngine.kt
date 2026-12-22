@@ -141,6 +141,10 @@ class MusicEngine(application: Application) : Player.Listener {
     }
 
     fun play(song: Song, context: List<Song>, force: Boolean = false) {
+        if (song.source !in sources) {
+            message = "该歌曲的来源已停用"
+            return
+        }
         if (!force && (playing || loading) && song.key == current?.key) return
         if (player == null) {
             message = "播放器正在连接，请重试"

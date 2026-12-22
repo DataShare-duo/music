@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { usePersonal } from '../stores/personal'
 
 const personal = usePersonal()
+defineProps<{ importLegacy?: boolean }>()
 const mode = ref<'login' | 'register' | 'recover'>('login')
 const email = ref('')
 const password = ref('')
@@ -11,7 +12,13 @@ const code = ref('')
 const pending = ref<{ email: string; registration_id: string }>()
 const busy = ref(false)
 const error = ref('')
+const imported = ref(false)
 const secure = window.isSecureContext
+
+function cancelRegistration() {
+  pending.value = undefined
+  mode.value = 'login'
+}
 
 async function submit(resend = false) {
   if (!secure || busy.value) return
@@ -37,6 +44,7 @@ async function submit(resend = false) {
     password.value = ''
     recovery.value = ''
     code.value = ''
+    mode.value = 'login'
   } catch (problem) {
     error.value = (problem as Error).message
   } finally {
@@ -49,6 +57,19 @@ async function submit(resend = false) {
   <section class="account-form" aria-label="听见账号">
     <div v-if="personal.email" class="account-actions">
       <span>{{ personal.email }}</span>
+      <button
+        v-if="importLegacy"
+        class="outline"
+        :disabled="personal.busy"
+        @click="
+          personal.importDesktop().then(() => {
+            imported = !personal.error
+          })
+        "
+      >
+        导入本机记录
+      </button>
+      <span v-if="importLegacy && imported" role="status">本机记录已合并</span>
       <button class="outline" @click="personal.logout()">退出登录</button>
     </div>
     <template v-else>
@@ -117,10 +138,7 @@ async function submit(resend = false) {
             type="button"
             class="outline"
             :disabled="busy"
-            @click="
-              pending = undefined
-              mode = 'login'
-            "
+              @click="cancelRegistration"
           >
             返回登录
           </button>

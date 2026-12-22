@@ -173,6 +173,27 @@ export const usePersonal = defineStore('desktop-personal', () => {
     return enqueue(work).finally(() => (busy.value = false))
   }
 
+  function importDesktop() {
+    return updateProfile(async () => {
+      const legacy = await post<Profile>('/desktop/personal', { action: 'avatar.get' })
+      await call('profile.import', {
+        favorite: legacy.favorite,
+        like: legacy.like,
+        search: legacy.search?.items || [],
+        recent: legacy.recent?.items || [],
+      })
+      if (!avatar.value && legacy.avatar) {
+        const image = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+          legacy.avatar,
+        )
+        if (image) {
+          await call('avatar.set', { mime: image[1], base64: image[2] })
+          await call('avatar.get')
+        }
+      }
+    })
+  }
+
   function load() {
     if (cloud && !session) return Promise.resolve()
     return updateProfile(async () => {
@@ -236,6 +257,7 @@ export const usePersonal = defineStore('desktop-personal', () => {
     sendCode,
     signIn,
     logout,
+    importDesktop,
     load,
     enable,
     marked,
