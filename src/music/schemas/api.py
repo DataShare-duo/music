@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from music.providers import TrackSource
+
 
 class SongView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -95,7 +97,7 @@ class NativePlaybackView(BaseModel):
 
 class RestoreSong(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    source: Literal["soda", "netease", "kuwo", "qq", "kugou"]
+    source: TrackSource
     source_track_id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
     query_hint: str = Field(min_length=1, max_length=100)
 

@@ -21,6 +21,7 @@ import {
 import {
   api,
   ApiError,
+  appSources,
   sourceNames,
   time,
   type ProviderSource,
@@ -49,7 +50,6 @@ const downloadsPath = '/downloads'
 const atDownloads = () => location.pathname.replace(/\/$/, '') === downloadsPath
 const personal = usePersonal()
 if (props.cloud) personal.configureCloud(props.local)
-const webSources = ['kuwo', 'netease', 'kugou'] as const
 const player = usePlayer(),
   mode = ref<'home' | 'search' | 'mine' | 'diagnostics' | 'downloads'>(
     showDownloads && atDownloads() ? 'downloads' : 'home',
@@ -84,7 +84,7 @@ if (props.desktop) {
   )
 }
 const browsing = computed(() => mode.value === 'home' || mode.value === 'search')
-const searchHint = props.desktop ? '搜索酷我、网易云和酷狗' : '选择音乐来源，找到你想听的版本'
+const searchHint = props.desktop ? '聚合搜索各音乐来源' : '选择音乐来源，找到你想听的版本'
 const searchBackoff = computed(
   () => mode.value === 'search' && !!searched.value && searchRetryMessage.value,
 )
@@ -152,7 +152,8 @@ function syncDownloads() {
 if (showDownloads) {
   watch(mode, (next, previous) => {
     const fragment = props.local ? location.hash : ''
-    if (next === 'downloads' && !atDownloads()) history.pushState(null, '', downloadsPath + fragment)
+    if (next === 'downloads' && !atDownloads())
+      history.pushState(null, '', downloadsPath + fragment)
     else if (previous === 'downloads' && atDownloads()) history.pushState(null, '', '/' + fragment)
   })
 }
@@ -503,7 +504,7 @@ onUnmounted(() => {
           <div v-if="mode === 'search' && !desktop" class="toolbar">
             <div class="sources" aria-label="搜索音乐来源">
               <button
-                v-for="key in webSources"
+                v-for="key in appSources"
                 :key="key"
                 :class="{ selected: source === key }"
                 :disabled="sources.find((item) => item.id === key)?.enabled === false"

@@ -607,6 +607,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "asyncmy" },
+    { name = "beautifulsoup4" },
     { name = "email-validator" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -636,6 +637,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.15,<2" },
     { name = "asyncmy", specifier = ">=0.2,<1" },
+    { name = "beautifulsoup4", specifier = ">=4.12,<5" },
     { name = "email-validator", specifier = ">=2,<3" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "httpx", specifier = ">=0.28,<1" },

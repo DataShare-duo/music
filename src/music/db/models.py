@@ -82,6 +82,7 @@ class Song(BeijingTimeMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     source: Mapped[str] = mapped_column(String(20), index=True)
     source_track_id: Mapped[str] = mapped_column(String(100))
+    source_page_url: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str] = mapped_column(String(500))
     artist: Mapped[str] = mapped_column(String(500), default="未知歌手")
     album: Mapped[str] = mapped_column(String(500), default="")

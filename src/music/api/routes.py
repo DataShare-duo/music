@@ -43,7 +43,7 @@ async def home(
 async def search(
     request: Request,
     q: str = Query(min_length=1, max_length=100),
-    source: str = "all",
+    source: str = Query(default="all", max_length=160),
     page: int = Query(default=1, ge=1, le=100),
 ):
     from music.core.errors import AppError

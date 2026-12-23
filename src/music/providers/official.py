@@ -22,6 +22,7 @@ import requests
 
 from music.core.errors import AppError
 from music.core.limits import BoundedExecutor
+from music.providers import LEGACY_SOURCES
 
 SOURCE_NAMES = {
     "soda": "汽水音乐",
@@ -29,6 +30,8 @@ SOURCE_NAMES = {
     "kugou": "酷狗音乐",
     "netease": "网易云音乐",
     "kuwo": "酷我音乐",
+    "audius": "Audius",
+    "fma": "Free Music Archive",
 }
 UPSTREAM_COMMIT = "dca2f0967e46a8faf8d279737535471102d74ca3"
 
@@ -49,6 +52,7 @@ class Track:
     album: str = ""
     cover_url: str = ""
     duration: float = 0
+    source_page_url: str | None = None
 
 
 @dataclass
@@ -459,7 +463,15 @@ class ProviderManager:
     def __init__(
         self, concurrency: int = 3, timeout: float = 12, queue_size: int = 6, sources=None
     ):
-        self.providers = {key: OfficialProvider(key, timeout) for key in (sources or SOURCE_NAMES)}
+        from music.providers.public import AudiusProvider, FreeMusicArchiveProvider
+
+        public_providers = {"audius": AudiusProvider, "fma": FreeMusicArchiveProvider}
+        self.providers = {
+            key: public_providers[key](timeout)
+            if key in public_providers
+            else OfficialProvider(key, timeout)
+            for key in (sources or LEGACY_SOURCES)
+        }
         self.executor = BoundedExecutor(concurrency, queue_size, "music-platform")
 
     async def _call(self, source: str, method: str, *args):
@@ -501,8 +513,9 @@ class ProviderManager:
     async def lyrics(self, source: str, track_id: str):
         return await self._call(source, "fetch_lyrics", track_id)
 
-    async def resolve(self, source: str, track_id: str):
-        return await self._call(source, "resolve_audio", track_id)
+    async def resolve(self, source: str, track_id: str, *, source_page_url: str | None = None):
+        args = (track_id, source_page_url) if source_page_url else (track_id,)
+        return await self._call(source, "resolve_audio", *args)
 
     def close(self):
         self.executor.close()

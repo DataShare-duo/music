@@ -7,7 +7,7 @@ from test_api import system as system
 
 from music.core.errors import AppError
 from music.db.models import ProviderCache, Song, now
-from music.providers.official import SOURCE_NAMES
+from music.providers import LEGACY_SOURCES
 
 
 async def test_default_search_queries_all_sources_without_audio_resolution_and_is_bounded(system):
@@ -32,7 +32,7 @@ async def test_default_search_queries_all_sources_without_audio_resolution_and_i
     assert response.status_code == 200 and response.json()["refreshing"]
     await service.wait_for_idle()
     result = (await client.get("/api/search", params={"q": "多源"})).json()
-    assert {source for source, _, _ in calls} == set(SOURCE_NAMES)
+    assert {source for source, _, _ in calls} == set(LEGACY_SOURCES)
     assert all(page == 1 and size == 4 for _, page, size in calls)
     assert peak <= min(2, service.settings.provider_concurrency)
     assert len(result["search_sources"]) == 5
@@ -55,7 +55,7 @@ async def test_aggregate_pages_are_real_disjoint_twenty_candidate_pages_and_cach
 
     one, two = await page(1), await page(2)
     assert len(one["items"]) == len(two["items"]) == 20
-    assert {row["source"] for row in one["items"]} == set(SOURCE_NAMES)
+    assert {row["source"] for row in one["items"]} == set(LEGACY_SOURCES)
     assert not {row["id"] for row in one["items"]} & {row["id"] for row in two["items"]}
     count = len(providers.searches)
     await client.get("/api/search", params={"q": "分页", "page": 1})
@@ -107,7 +107,7 @@ async def test_home_refill_is_debounced_and_advances_cursor_after_empty_candidat
     assert service.catalog_task is task
     await service.wait_for_idle()
     assert len(providers.searches) == 10
-    assert {row[0] for row in providers.searches} == set(SOURCE_NAMES)
+    assert {row[0] for row in providers.searches} == set(LEGACY_SOURCES)
     await client.get("/api/home", params={"refill": True})
     assert len(providers.searches) == 10
     async with service.db.sessions() as db:
@@ -178,7 +178,7 @@ async def test_restart_recovers_incomplete_aggregate_metadata_without_waiting_fo
             "by_source": {},
             "search_sources": [
                 {"source": source, "name": name, "status": "pending"}
-                for source, name in SOURCE_NAMES.items()
+                for source, name in service.source_names.items()
             ],
         },
         600,

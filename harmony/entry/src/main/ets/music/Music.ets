@@ -92,7 +92,7 @@ class Music {
   }
 
   async catalog(query: string, page: number): Promise<Catalog> {
-    return query ? searchOnDevice(query, page) : this.api.request<Catalog>('/home?refill=true');
+    return query ? searchOnDevice(query, page, this.api) : this.api.request<Catalog>('/home?refill=true');
   }
 
   private async mediaSession(): Promise<avSession.AVSession> {

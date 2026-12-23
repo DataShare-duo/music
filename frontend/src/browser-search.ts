@@ -1,9 +1,9 @@
-import { api, type Song, type SongList } from './api'
+import { api, appSources, type Song, type SongList } from './api'
 import type { SavedSong } from './desktop-songs'
 
-const sources = ['kuwo', 'netease', 'kugou'] as const
+const browserSources = ['kuwo', 'netease', 'kugou'] as const
 const directSources = ['kuwo', 'kugou'] as const
-type SearchSource = (typeof sources)[number]
+type SearchSource = (typeof browserSources)[number]
 type Payloads = Partial<Record<SearchSource, unknown>>
 type Data = Record<string, unknown>
 
@@ -245,7 +245,7 @@ export async function searchFromBrowser(
 ) {
   const payloads = await extensionSearch(keyword, page, signal)
   signal.throwIfAborted()
-  if (payloads && typeof payloads === 'object') return localSongList(payloads, sources, page)
+  if (payloads && typeof payloads === 'object') return localSongList(payloads, browserSources, page)
 
   const results: Payloads = {}
   await Promise.all(
@@ -264,7 +264,7 @@ export async function searchFromBrowser(
 
 export async function supplementSearch(local: SongList, keyword: string, signal: AbortSignal) {
   const ready = local.search_sources?.filter((row) => row.status === 'ok') ?? []
-  const missing = sources.filter((source) => !ready.some((row) => row.source === source))
+  const missing = appSources.filter((source) => !ready.some((row) => row.source === source))
   if (!missing.length) return local
 
   // A single-source API page holds five consecutive four-song groups.
@@ -272,18 +272,18 @@ export async function supplementSearch(local: SongList, keyword: string, signal:
   const single = missing.length === 1
   const page = single ? Math.floor(offset / singleSourcePageSize) + 1 : local.page
   const query = new URLSearchParams({ q: keyword, page: String(page) })
-  if (single) query.set('source', missing[0])
+  if (ready.length) query.set('source', missing.join(','))
   const cloud = await api<SongList>('/search?' + query, { signal })
   if (!ready.length) return cloud
 
   const start = single ? offset % singleSourcePageSize : 0
-  const groups = sources.map((source) => {
+  const groups = appSources.map((source) => {
     const list = missing.includes(source) ? cloud : local
     const songs = list.items.filter((song) => song.source === source)
     return list === cloud ? songs.slice(start, start + pageSize) : songs
   })
   const items = interleave(groups)
-  const search_sources: SongList['search_sources'] = sources.map((source, index) => {
+  const search_sources: SongList['search_sources'] = appSources.map((source, index) => {
     const status =
       ready.find((row) => row.source === source) ??
       cloud.search_sources?.find((row) => row.source === source)

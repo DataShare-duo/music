@@ -19,7 +19,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-val sources = setOf("kuwo", "netease", "kugou")
+val cloudSources = mapOf("audius" to "Audius", "fma" to "Free Music Archive")
+val sources = setOf("kuwo", "netease", "kugou") + cloudSources.keys
 
 fun obj(vararg entries: Pair<String, Any?>): JSONObject =
     JSONObject().apply { entries.forEach { (key, value) -> put(key, value ?: JSONObject.NULL) } }
@@ -42,7 +43,7 @@ data class Song(
             "kugou" -> "酷狗"
             "netease" -> "网易云"
             "kuwo" -> "酷我"
-            else -> source
+            else -> cloudSources[source] ?: source
         }
     }
 

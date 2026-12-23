@@ -23,8 +23,9 @@ from starlette.staticfiles import StaticFiles
 from music.api.desktop import router as desktop_router
 from music.api.desktop_cloud import DesktopAccount
 from music.api.desktop_cloud import router as cloud_router
-from music.application import APP_SOURCES, create_app, migrate
+from music.application import create_app, migrate
 from music.core.config import ROOT, Settings
+from music.providers import APP_SOURCES
 
 TITLE = "听见音乐"
 LOG = logging.getLogger(__name__)

@@ -5,9 +5,9 @@ import asyncio
 from fastapi import APIRouter, Request
 from pydantic import ConfigDict, Field
 
-from music.api.mobile import Source
 from music.core.errors import AppError
 from music.core.restore import restore_song, search_metadata
+from music.providers import AppSource
 from music.providers.matching import same_recording
 from music.providers.official import Track
 from music.schemas.api import CreatePlayback, PlaybackView
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/web")
 
 class SearchSelection(CreatePlayback):
     model_config = ConfigDict(extra="forbid")
-    source: Source
+    source: AppSource
     source_track_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")
     title: str = Field(min_length=1, max_length=500)
     artist: str = Field(min_length=1, max_length=500)

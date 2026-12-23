@@ -255,7 +255,7 @@ async def test_partial_upgrade_can_resume_without_resetting_existing_field_flags
         async with db.engine.connect() as conn:
             assert (
                 await conn.execute(text("SELECT version_num FROM alembic_version"))
-            ).scalar_one() == "0007"
+            ).scalar_one() == "0008"
     finally:
         await db.engine.dispose()
 

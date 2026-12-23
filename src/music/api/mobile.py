@@ -13,13 +13,13 @@ from music.api.native import playback_router
 from music.api.routes import catalog_router
 from music.core.errors import AppError
 from music.mobile_auth import APP_ID, invalid_session
+from music.providers import AppSource
 
 router = APIRouter(prefix="/api/mobile/v1")
 router.include_router(catalog_router)
 router.include_router(playback_router)
 public_pages = APIRouter(include_in_schema=False)
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
-Source = Literal["kuwo", "netease", "kugou"]
 
 
 class Login(BaseModel):
@@ -167,7 +167,7 @@ async def website():
 
 @public_pages.get("/song", response_class=HTMLResponse)
 async def shared_song(
-    s: Source,
+    s: AppSource,
     t: str = Query(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$"),
     q: str = Query(default="", max_length=100),
     a: str = Query(default="", max_length=200),

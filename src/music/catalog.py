@@ -15,6 +15,7 @@ from music.core.locks import Locks
 from music.core.verification import FullAudioResolver, FullAudioUnavailable
 from music.db.models import AudioLink, Playback, ProviderCache, Song, SongStats, now
 from music.db.time import mark_times, utc_expression
+from music.providers import LEGACY_SOURCES
 from music.providers.official import SOURCE_NAMES, Track, cover
 from music.schemas.api import SongView
 
@@ -30,13 +31,14 @@ def track_of(song):
         song.album,
         song.cover_url,
         song.duration,
+        song.source_page_url,
     )
 
 
 class CatalogService:
     def __init__(self, db, providers, settings, probe, *, sources=None):
         self.db, self.providers, self.settings, self.probe = db, providers, settings, probe
-        self.source_names = {key: SOURCE_NAMES[key] for key in (sources or SOURCE_NAMES)}
+        self.source_names = {key: SOURCE_NAMES[key] for key in (sources or LEGACY_SOURCES)}
         self.restricted_sources = sources is not None
         self.catalog_key = "catalog:" + (",".join(self.source_names) if sources else "all")
         self.locks = Locks()

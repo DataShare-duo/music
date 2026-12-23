@@ -159,11 +159,11 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
         loading = songs.isEmpty()
         while (true) {
             try {
-                result = if (onHome) engine.api.request("/home?refill=true") else searchOnDevice(committed, page)
+                result = if (onHome) engine.api.request("/home?refill=true") else searchOnDevice(committed, page, engine.api)
                 val list = result.rows("items").map(Song::read)
                 songs = if (onHome && version % 2 == 1) list.shuffled() else list
                 if (onHome) engine.recommendations = list
-                error = if (!onHome && result.optBoolean("collection_failed")) "本机暂时无法连接音乐来源" else ""
+                error = if (!onHome && result.optBoolean("collection_failed")) "暂时无法连接音乐来源" else ""
             } catch (problem: CancellationException) { throw problem }
             catch (problem: Exception) { error = problem.userMessage() }
             loading = false

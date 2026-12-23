@@ -60,7 +60,12 @@ class FullAudioResolver:
                         return None
                     attempted.add(key)
                     try:
-                        audio = await self.providers.resolve(*key)
+                        locator = (
+                            {"source_page_url": track.source_page_url}
+                            if track.source_page_url
+                            else {}
+                        )
+                        audio = await self.providers.resolve(*key, **locator)
                         # The Soda share-page field is named audition_url, but can contain
                         # full audio during official promotions; actual bytes decide
                         if track.source != "soda" and audio.audio_kind == "preview":

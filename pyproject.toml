@@ -14,6 +14,7 @@ dependencies = [
   "asyncmy>=0.2,<1",
   "pydantic-settings>=2.8,<3",
   "mutagen>=1.47,<2",
+  "beautifulsoup4>=4.12,<5",
   "musicdl @ git+https://github.com/CharlesPikachu/musicdl.git@dca2f0967e46a8faf8d279737535471102d74ca3",
   "email-validator>=2,<3",
 ]

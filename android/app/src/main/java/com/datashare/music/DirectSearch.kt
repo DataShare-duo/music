@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,8 +21,24 @@ private val searchNames = mapOf("kuwo" to "酷我", "netease" to "网易云", "k
 
 private data class SourcePage(val songs: List<Song>, val hasMore: Boolean)
 
-suspend fun searchOnDevice(keyword: String, page: Int): JSONObject = coroutineScope {
-    val pages = sources.map { source ->
+suspend fun searchOnDevice(keyword: String, page: Int, api: MusicApi): JSONObject = coroutineScope {
+    val cloud = async {
+        val path = "/search?" + params("q" to keyword, "page" to page, "source" to cloudSources.keys.joinToString(","))
+        try {
+            var result = api.request(path)
+            repeat(8) {
+                if (!result.optBoolean("refreshing")) return@async result
+                delay(850)
+                result = api.request(path)
+            }
+            result
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            JSONObject()
+        }
+    }
+    val directPages = searchNames.keys.map { source ->
         async {
             val result = try {
                 runInterruptible(Dispatchers.IO) { searchSource(source, keyword, page) }
@@ -33,13 +50,22 @@ suspend fun searchOnDevice(keyword: String, page: Int): JSONObject = coroutineSc
             source to result
         }
     }.awaitAll()
+    val remote = cloud.await()
+    val remoteTracks = remote.rows("items").map(Song::read).groupBy(Song::source)
+    val remoteStatus = remote.rows("search_sources").associateBy { it.text("source") }
+    val pages = directPages + cloudSources.keys.map { source ->
+        val tracks = remoteTracks[source].orEmpty()
+        val status = remoteStatus[source]?.text("status")
+        source to if (status == "ok" || tracks.isNotEmpty()) SourcePage(tracks, remote.optBoolean("has_more")) else null
+    }
     val items = buildList {
         repeat(searchPageSize) { index ->
             pages.forEach { (_, result) -> result?.songs?.getOrNull(index)?.let(::add) }
         }
     }
     val progress = pages.map { (source, result) ->
-        obj("name" to searchNames.getValue(source), "status" to if (result == null) "error" else "ok",
+        obj("name" to (searchNames[source] ?: cloudSources.getValue(source)),
+            "status" to (remoteStatus[source]?.text("status") ?: if (result == null) "error" else "ok"),
             "count" to (result?.songs?.size ?: 0))
     }
     obj("items" to JSONArray(items.map(Song::json)), "search_sources" to JSONArray(progress),

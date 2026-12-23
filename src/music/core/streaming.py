@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 
 from music.core.errors import AppError
 from music.db.models import now
+from music.providers import HTTPS_ONLY_SOURCES
 
 
 async def public_target(url: str) -> tuple[httpx.URL, str, str]:
@@ -155,7 +156,8 @@ async def stream_audio(service, proxy, playback_id, range_header):
         try:
             if link.expires_at and link.expires_at <= now():
                 raise AppError("audio_link_expired", "音乐链接已过期")
-            upstream = await proxy.open(link.url, link.headers, range_header)
+            options = {"https_only": True} if pb.play_source in HTTPS_ONLY_SOURCES else {}
+            upstream = await proxy.open(link.url, link.headers, range_header, **options)
             response = upstream.response
             if response.status_code == 416:
                 raise AppError(

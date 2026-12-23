@@ -4,7 +4,12 @@ import { util } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 export const ORIGIN: string = 'https://music-share.bot.cd';
-export const SOURCES: string[] = ['kuwo', 'netease', 'kugou'];
+export const CLOUD_SOURCES: string[] = ['audius', 'fma'];
+export const SOURCES: string[] = ['kuwo', 'netease', 'kugou', ...CLOUD_SOURCES];
+
+export function cloudSourceName(source: string): string {
+  return source === 'fma' ? 'Free Music Archive' : 'Audius';
+}
 
 export interface SongData {
   id?: number;
@@ -44,7 +49,7 @@ export class Song implements SongData {
     if (this.source === 'kugou') return '酷狗';
     if (this.source === 'netease') return '网易云';
     if (this.source === 'kuwo') return '酷我';
-    return this.source;
+    return CLOUD_SOURCES.includes(this.source) ? cloudSourceName(this.source) : this.source;
   }
   share(): string {
     return ORIGIN + '/song?s=' + encodeURIComponent(this.source) +
@@ -54,7 +59,7 @@ export class Song implements SongData {
   }
 }
 
-export interface ProviderProgress { name: string; status: string; count: number; }
+export interface ProviderProgress { source?: string; name: string; status: string; count: number; }
 export interface Catalog {
   items: SongData[];
   refreshing: boolean;

@@ -146,7 +146,7 @@ it('retains source selection on search without the removed explanatory strip', a
   expect(toolbar).not.toBeNull()
   expect(
     [...toolbar.querySelectorAll('button')].map((button) => button.textContent?.trim()),
-  ).toEqual(['酷我音乐', '网易云音乐', '酷狗音乐'])
+  ).toEqual(['酷我音乐', '网易云音乐', '酷狗音乐', 'Audius', 'Free Music Archive'])
   expect(toolbar.textContent).not.toContain('多源验证')
 })
 
@@ -503,7 +503,7 @@ it('waits for the server retry interval on Web search and then renders results',
   }
 })
 
-it('searches two sources directly without setup and only asks the server for NetEase', async () => {
+it('merges browser results with the remaining cloud sources', async () => {
   app.unmount()
   vi.stubGlobal(
     'fetch',
@@ -545,7 +545,11 @@ it('searches two sources directly without setup and only asks the server for Net
     })
     vi.mocked(api).mockResolvedValue({
       ...list,
-      items: [{ ...track, title: '网易歌曲', source: 'netease' }],
+      items: [
+        { ...track, title: '网易歌曲', source: 'netease' },
+        { ...track, id: 81, title: 'Audius song', source: 'audius' },
+        { ...track, id: 82, title: 'Archive song', source: 'fma' },
+      ],
     })
     const input = root.querySelector<HTMLInputElement>('.search-page-form input')!
     input.value = '本机中文搜索'
@@ -562,12 +566,14 @@ it('searches two sources directly without setup and only asks the server for Net
       expect.any(Function),
     )
     expect(vi.mocked(api).mock.calls.filter(([url]) => url.startsWith('/search'))).toHaveLength(1)
-    expect(api).toHaveBeenCalledWith(expect.stringContaining('&source=netease'), {
+    expect(api).toHaveBeenCalledWith(expect.stringContaining('&source=netease%2Caudius%2Cfma'), {
       signal: expect.any(AbortSignal),
     })
-    expect(root.querySelectorAll('.tr:not(.th)')).toHaveLength(3)
+    expect(root.querySelectorAll('.tr:not(.th)')).toHaveLength(5)
     expect(root.textContent).toContain('网易歌曲')
     expect(root.textContent).toContain('另一首歌')
+    expect(root.textContent).toContain('Audius song')
+    expect(root.textContent).toContain('Archive song')
   } finally {
     vi.unstubAllGlobals()
   }
@@ -581,6 +587,8 @@ it('keeps NetEase songs in order across the single-source API page boundary', as
     search_sources: [
       { source: 'kuwo', status: 'ok', count: 0, stale: false },
       { source: 'kugou', status: 'ok', count: 0, stale: false },
+      { source: 'audius', status: 'ok', count: 0, stale: false },
+      { source: 'fma', status: 'ok', count: 0, stale: false },
     ],
   }
   const catalog = vi.mocked(api)

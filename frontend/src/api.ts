@@ -1,4 +1,5 @@
-export type Source = 'soda' | 'netease' | 'kuwo' | 'qq' | 'kugou'
+export const appSources = ['kuwo', 'netease', 'kugou', 'audius', 'fma'] as const
+export type Source = (typeof appSources)[number] | 'soda' | 'qq'
 export interface Song {
   id: number
   source: Source
@@ -68,6 +69,8 @@ export const sourceNames: Record<Source, string> = {
   kugou: '酷狗音乐',
   netease: '网易云音乐',
   kuwo: '酷我音乐',
+  audius: 'Audius',
+  fma: 'Free Music Archive',
 }
 export class ApiError extends Error {
   constructor(

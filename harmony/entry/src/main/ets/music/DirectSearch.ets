@@ -1,5 +1,5 @@
 import { http } from '@kit.NetworkKit';
-import { Catalog, ProviderProgress, SongData } from './Api';
+import { Catalog, CLOUD_SOURCES, cloudSourceName, MusicApi, ProviderProgress, sleep, SongData } from './Api';
 
 const PAGE_SIZE: number = 4;
 
@@ -50,12 +50,14 @@ interface KugouResponse { status: number; data: KugouResult; }
 
 interface SourcePage { name: string; status: string; items: SongData[]; hasMore: boolean; }
 
-export async function searchOnDevice(keyword: string, page: number): Promise<Catalog> {
-  const pages: SourcePage[] = await Promise.all([
+export async function searchOnDevice(keyword: string, page: number, api: MusicApi): Promise<Catalog> {
+  const cloud = cloudSearch(keyword, page, api);
+  const local: SourcePage[] = await Promise.all([
     searchSource('酷我', () => kuwo(keyword, page)),
     searchSource('网易云', () => netease(keyword, page)),
     searchSource('酷狗', () => kugou(keyword, page))
   ]);
+  const pages: SourcePage[] = local.concat(await cloud);
   const items: SongData[] = [];
   for (let index = 0; index < PAGE_SIZE; index++) {
     for (const result of pages) {
@@ -74,6 +76,26 @@ export async function searchOnDevice(keyword: string, page: number): Promise<Cat
     collection_failed: pages.every((result: SourcePage) => result.status === 'error'),
     retry_after: 0
   };
+}
+
+async function cloudSearch(keyword: string, page: number, api: MusicApi): Promise<SourcePage[]> {
+  const path = '/search?q=' + encodeURIComponent(keyword) + '&page=' + page +
+    '&source=' + encodeURIComponent(CLOUD_SOURCES.join(','));
+  let result: Catalog | undefined;
+  try {
+    result = await api.request<Catalog>(path);
+    for (let attempt = 0; result.refreshing && attempt < 8; attempt++) {
+      await sleep(850);
+      result = await api.request<Catalog>(path);
+    }
+  } catch (_) { }
+  const catalog = result;
+  return CLOUD_SOURCES.map((source: string): SourcePage => ({
+    name: cloudSourceName(source),
+    status: catalog?.search_sources.find((item: ProviderProgress) => item.source === source)?.status ?? 'error',
+    items: catalog?.items.filter((song: SongData) => song.source === source) ?? [],
+    hasMore: catalog?.has_more ?? false
+  }));
 }
 
 async function searchSource(name: string, find: () => Promise<SongData[]>): Promise<SourcePage> {

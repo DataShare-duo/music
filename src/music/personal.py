@@ -11,6 +11,7 @@ from music.core.errors import AppError
 from music.core.locks import Locks
 from music.db.models import User, UserHistory, UserHistoryState, UserMark, UserOperation, now
 from music.db.time import utc_expression
+from music.providers.official import SOURCE_NAMES
 
 MAX_AVATAR = 2 * 1024 * 1024
 MARK_LIMIT = 200
@@ -32,7 +33,7 @@ def _song(value):
     if not isinstance(value, dict):
         raise AppError("invalid_song", "歌曲信息无效", 400)
     source = _text(value.get("source"), "歌曲来源", 20)
-    if source not in {"soda", "netease", "kuwo", "qq", "kugou"}:
+    if source not in SOURCE_NAMES:
         raise AppError("invalid_song", "歌曲来源无效", 400)
     track_id = _text(value.get("source_track_id"), "平台歌曲 ID", 100)
     if any(ch in track_id for ch in ("/", "\\", "\\x00")):

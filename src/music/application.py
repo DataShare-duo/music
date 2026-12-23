@@ -30,6 +30,7 @@ from music.db.session import Database
 from music.mobile_auth import MobileAuth
 from music.mobile_mail import MobileMailer
 from music.personal import PersonalService
+from music.providers import APP_SOURCES
 from music.providers.official import ProviderManager
 from music.service import MusicService
 
@@ -40,9 +41,6 @@ def migrate(url, *, use_environment=True):
     config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
     config.attributes["use_environment"] = use_environment
     command.upgrade(config, "head")
-
-
-APP_SOURCES = ("kuwo", "netease", "kugou")
 
 
 def create_app(

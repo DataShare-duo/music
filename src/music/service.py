@@ -16,6 +16,7 @@ from music.core.limits import busy
 from music.core.verification import FullAudioUnavailable
 from music.db.models import AudioLink, Playback, Song, SongStats, now
 from music.db.time import first_time, mark_times
+from music.providers import LEGACY_SOURCES
 from music.providers.official import SOURCE_NAMES, Track
 from music.schemas.api import NativePlaybackView, PlaybackView, SongList
 
@@ -25,8 +26,9 @@ logger = logging.getLogger(__name__)
 class MusicService(CatalogService):
     async def _refresh_search(self, key, source, query, page, cached):
         try:
-            if source == "all":
-                return await self._refresh_all_search(key, query, page, cached)
+            if source == "all" or "," in source:
+                selected = self.source_names if source == "all" else source.split(",")
+                return await self._refresh_all_search(key, selected, query, page, cached)
             tracks = await self.providers.search(source, query, page, 20)
             ids = await self.upsert_tracks(tracks, verify=False)
             await self.set_cache(
@@ -44,22 +46,21 @@ class MusicService(CatalogService):
             value.update(message="歌曲搜索暂时失败，冷却后自动重试", failed=True)
             await self.set_cache(key, value, self.settings.failure_cooldown)
 
-    async def _refresh_all_search(self, key, query, page, cached):
+    async def _refresh_all_search(self, key, selected, query, page, cached):
         # Interleave a bounded number of results from each enabled source.
         previous = cached.value if cached else {}
         by_source = {
-            source: list(previous.get("by_source", {}).get(source, []))
-            for source in self.source_names
+            source: list(previous.get("by_source", {}).get(source, [])) for source in selected
         }
         states = {
             source: {
                 "source": source,
-                "name": name,
+                "name": self.source_names[source],
                 "status": "pending",
                 "count": 0,
                 "stale": bool(by_source[source]),
             }
-            for source, name in self.source_names.items()
+            for source in selected
         }
         more, errors = {}, {}
 
@@ -69,7 +70,7 @@ class MusicService(CatalogService):
                     dict.fromkeys(
                         track
                         for index in range(4)
-                        for source in self.source_names
+                        for source in selected
                         for track in by_source[source][index : index + 1]
                     )
                 )
@@ -111,7 +112,7 @@ class MusicService(CatalogService):
 
         await publish()
         async with asyncio.TaskGroup() as group:
-            for source in self.source_names:
+            for source in selected:
                 group.create_task(one(source))
 
     def search_key(self, source, query, page):
@@ -119,8 +120,13 @@ class MusicService(CatalogService):
         return "search:" + hashlib.sha256(f"{prefix}{source}:{query}:{page}".encode()).hexdigest()
 
     async def search(self, source, query, page):
-        if source != "all" and source not in self.source_names:
-            raise AppError("invalid_source", "不支持的音乐来源", 400)
+        if source != "all":
+            requested = source.split(",")
+            if len(set(requested)) != len(requested) or any(
+                item not in self.source_names for item in requested
+            ):
+                raise AppError("invalid_source", "不支持的音乐来源", 400)
+            source = ",".join(item for item in self.source_names if item in requested)
         key = self.search_key(source, query, page)
         async with self.locks.get(key):
             cached = await self.cache(key)
@@ -271,7 +277,10 @@ class MusicService(CatalogService):
         async with self.locks.get(self.catalog_key):
             cached = await self.cache(self.catalog_key)
             cursor = int(cached.value.get("next_cursor", 0)) if cached else 0
-            sources, keywords = list(self.source_names), self.settings.keywords
+            sources = [source for source in self.source_names if source in LEGACY_SOURCES] or list(
+                self.source_names
+            )
+            keywords = self.settings.keywords
             if not keywords:
                 await self.set_cache(
                     self.catalog_key,

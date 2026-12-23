@@ -47,6 +47,8 @@ async def test_public_mobile_registration_and_personal_isolation(tmp_path, monke
             "kuwo",
             "netease",
             "kugou",
+            "audius",
+            "fma",
         ]
         for removed in ("soda", "qq"):
             assert (
