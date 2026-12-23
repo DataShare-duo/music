@@ -7,13 +7,14 @@ from dataclasses import dataclass
 
 from music.core.errors import AppError
 from music.providers.matching import duration_matches, same_recording
-from music.providers.official import ResolvedAudio, Track
+from music.providers.official import SOURCE_NAMES, ResolvedAudio, Track
 
 TRANSIENT_ERRORS = {
     "upstream_timeout",
     "upstream_rate_limited",
     "upstream_error",
     "upstream_changed",
+    "upstream_network",
     "probe_network_error",
     "stream_network_error",
     "verification_timeout",
@@ -41,6 +42,9 @@ class FullAudioResolver:
     async def resolve(self, original: Track, preferred: Track | None = None, only_preferred=False):
         errors = []
         attempted = set()
+        selected = preferred if only_preferred and preferred else original
+        selected_key = (selected.source, selected.source_track_id)
+        short_audio = False
         try:
             async with asyncio.timeout(self.settings.full_audio_verify_timeout):
                 deadline = (
@@ -48,6 +52,7 @@ class FullAudioResolver:
                 )
 
                 async def verify(track):
+                    nonlocal short_audio
                     if self.sources and track.source not in self.sources:
                         return None
                     key = (track.source, track.source_track_id)
@@ -59,16 +64,23 @@ class FullAudioResolver:
                         # The Soda share-page field is named audition_url, but can contain
                         # full audio during official promotions; actual bytes decide
                         if track.source != "soda" and audio.audio_kind == "preview":
+                            if key == selected_key:
+                                short_audio = True
                             return None
                         remaining = deadline - asyncio.get_running_loop().time()
                         if remaining <= 0:
                             raise TimeoutError
                         duration = await self.probe.duration(audio, remaining)
-                        if duration_matches(duration, track.duration) and duration_matches(
-                            duration, original.duration
-                        ):
+                        matches_track = duration_matches(duration, track.duration)
+                        if matches_track and duration_matches(duration, original.duration):
                             audio.audio_kind = "full"
                             return VerifiedAudio(track, audio, duration)
+                        if (
+                            key == selected_key
+                            and not matches_track
+                            and 0 < duration < track.duration
+                        ):
+                            short_audio = True
                     except AppError as exc:
                         if exc.code == "service_busy":
                             raise
@@ -110,7 +122,14 @@ class FullAudioResolver:
                                 return result
         except TimeoutError:
             raise FullAudioUnavailable("获取音源超时，请稍后重试", retryable=True) from None
-        if any(error in TRANSIENT_ERRORS for error in errors):
+        retryable = any(error in TRANSIENT_ERRORS for error in errors)
+        if short_audio:
+            source_name = SOURCE_NAMES.get(selected.source, selected.source)
+            raise FullAudioUnavailable(
+                f"{source_name}向当前服务仅返回短音频，暂时无法播放完整版",
+                retryable=retryable,
+            )
+        if retryable:
             raise FullAudioUnavailable(
                 "音乐平台暂时无法提供可播放的音频，请稍后重试", retryable=True
             )

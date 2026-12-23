@@ -13,8 +13,8 @@ import {
 import { sourceNames, time } from '../api'
 import { usePlayer } from '../stores/player'
 import Cover from './Cover.vue'
-defineProps<{ desktop?: boolean }>()
-const emit = defineEmits<{ expand: [] }>()
+defineProps<{ desktop?: boolean; web?: boolean }>()
+const emit = defineEmits<{ expand: []; share: [] }>()
 const player = usePlayer(),
   element = ref<HTMLAudioElement>()
 onMounted(() => element.value && player.attach(element.value))
@@ -105,9 +105,16 @@ onUnmounted(() => player.detach())
         :value="player.volume"
         @input="player.setVolume(Number(($event.target as HTMLInputElement).value))"
     /></label>
-    <div v-if="player.message" class="player-message" role="status">
-      {{ player.message }}
+    <div v-if="player.message" class="player-message">
+      <span role="status">{{ player.message }}</span>
       <button v-if="player.needsGesture" @click="player.toggle">继续播放</button>
+      <button
+        v-if="web && player.failed && player.current && player.hiddenIds.has(player.current.id)"
+        class="desktop-share-action"
+        @click="emit('share')"
+      >
+        获取桌面分享码
+      </button>
     </div>
   </footer>
 </template>
@@ -124,5 +131,15 @@ onUnmounted(() => player.detach())
 .now-desktop:hover .now-text b {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.desktop-share-action {
+  min-height: 32px;
+  margin-inline-start: 6px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: #edf4ef;
+  color: var(--green);
+  font-weight: 600;
+  white-space: nowrap;
 }
 </style>

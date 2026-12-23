@@ -502,6 +502,68 @@ it('shows unverified songs and keeps search rows after an unavailable playback',
   expect(root.querySelector('.verification-progress')).toBeNull()
 })
 
+it('keeps the failed Web selection retryable and shares its original platform ID', async () => {
+  app.unmount()
+  const song: Song = {
+    ...track,
+    id: 1855,
+    source: 'kuwo',
+    source_track_id: '203164',
+    title: '西海情歌',
+    artist: '刀郎',
+    audio_kind: 'unknown',
+  }
+  const detail = '酷我音乐向当前服务仅返回短音频，暂时无法播放完整版'
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === '/account/auth/session' ? { email: null } : { ...list, items: [song] },
+  )
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+  const requests = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () =>
+      Response.json(
+        {
+          error: {
+            code: 'full_audio_unavailable',
+            message: detail,
+            song_id: song.id,
+            hidden: true,
+          },
+        },
+        { status: 409 },
+      ),
+    )
+  pinia = createPinia()
+  app = createApp(App, { desktop: true, cloud: true }).use(pinia)
+  app.mount(root)
+  root.querySelectorAll<HTMLButtonElement>('aside > button')[1]!.click()
+  await nextTick()
+  const form = root.querySelector<HTMLFormElement>('.search-page-form')!
+  const input = form.querySelector('input')!
+  input.value = '刀郎'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await rendered()
+  root.querySelector<HTMLButtonElement>('.song')!.click()
+  await rendered()
+
+  expect(root.querySelector('.player [role="status"]')?.textContent).toContain(detail)
+  expect(root.querySelector('.song')?.textContent).toContain(song.title)
+  const retry = root.querySelector<HTMLButtonElement>('.player [aria-label="重试播放"]')!
+  expect(retry.disabled).toBe(false)
+  retry.click()
+  await rendered()
+  expect(requests.mock.calls.filter(([path]) => path === '/api/songs/1855/playbacks')).toHaveLength(
+    2,
+  )
+
+  root.querySelector<HTMLButtonElement>('.desktop-share-action')!.click()
+  await nextTick()
+  const code = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="歌曲分享码"]')!.value
+  expect(new URL(code).searchParams.get('s')).toBe('kuwo')
+  expect(new URL(code).searchParams.get('t')).toBe('203164')
+})
+
 it('opens a desktop share in the wider Web dialog and keeps a manual play action if autoplay is blocked', async () => {
   app.unmount()
   pinia = createPinia()

@@ -77,6 +77,22 @@ async def test_unconfirmed_or_all_short_rejected(resolver):
     assert not error.value.retryable
 
 
+async def test_reports_short_audio_after_trying_the_same_recording_on_another_source(resolver):
+    song = Track("kuwo", "203164", "西海情歌", "刀郎", duration=343)
+    same_song = replace(song, source="netease", source_track_id="77098")
+    resolver.providers.candidates["netease"] = [same_song]
+    resolver.providers.values.update(kuwo=2.61, netease=343.16)
+    resolver.providers.kinds["netease"] = "preview"
+
+    with pytest.raises(FullAudioUnavailable, match="酷我音乐向当前服务仅返回短音频"):
+        await resolver.resolve(song)
+    assert resolver.providers.resolutions == [("kuwo", "203164"), ("netease", "77098")]
+
+    resolver.providers.kinds["netease"] = "unknown"
+    result = await resolver.resolve(song)
+    assert result.track == same_song and result.duration == 343.16
+
+
 async def test_network_error_uses_short_retry_not_permanent_exclusion(resolver):
     async def offline(*args):
         raise AppError("upstream_timeout", "timeout")

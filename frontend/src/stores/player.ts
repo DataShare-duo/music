@@ -40,6 +40,7 @@ export const usePlayer = defineStore('player', () => {
   let recovering = false
   let countedSession: string | null = null
   let desktopEnabled = false
+  let keepUnavailableSelection = false
   let continuation: AbortController | null = null
   let playErrorCode = ''
   let recommendations: Song[] = []
@@ -51,8 +52,9 @@ export const usePlayer = defineStore('player', () => {
     if (desktopEnabled) events.value = [{ at: Date.now(), text }, ...events.value].slice(0, 40)
   }
 
-  function enableDesktop() {
+  function enableDesktop(keepUnavailable = false) {
     desktopEnabled = true
+    keepUnavailableSelection = keepUnavailable
   }
 
   function rememberRecommendations(items: Song[]) {
@@ -180,10 +182,12 @@ export const usePlayer = defineStore('player', () => {
   function hideSong(id: number) {
     hiddenRevisions.set(id, ++availabilityRevision.value)
     hiddenIds.value = new Set([...hiddenIds.value, id])
-    queue.value = queue.value.filter((item) => item.id !== id)
-    if (current.value?.id === id) {
+    const selected = current.value?.id === id
+    if (!selected || !keepUnavailableSelection)
+      queue.value = queue.value.filter((item) => item.id !== id)
+    if (selected) {
       audio?.pause()
-      current.value = null
+      if (!keepUnavailableSelection) current.value = null
       session.value = null
     }
   }
@@ -200,6 +204,7 @@ export const usePlayer = defineStore('player', () => {
       resumeContinuation.value = false
     }
     const token = ++generation
+    const requestRevision = availabilityRevision.value
     if (songs) queue.value = [...songs]
     audio?.pause()
     session.value = null
@@ -222,6 +227,7 @@ export const usePlayer = defineStore('player', () => {
         ? await post<Playback>(path, { ...data, defer_click: true }, { signal: automatic })
         : await post<Playback>(path, data)
       if (token !== generation || !audio) return
+      if (result.audio_kind === 'full') restoreVerified([song], requestRevision)
       session.value = result
       message.value = ''
       audio.src = result.stream_url

@@ -73,9 +73,13 @@ Web 使用 HTTPS 下的 `HttpOnly` Cookie，Windows 使用当前用户的 DPAPI�
 
 Windows 和 Web 升级后需登录一次，Android 和鸿蒙已有的有效会话可继续使用。测试时请完全关闭浏览器或退出应用进程，再重开并检查个人空间，同样检查断网重开、重新联网和主动退出后的状态
 
+## 音源可用性
+
+Web 由 Google Cloud 服务连接音源，Android 和鸿蒙也由该服务获取直连地址，Windows 桌面版从本机网络获取音源。同一个平台歌曲 ID 在不同网络上可能收到不同响应。Web 只能获取到短音频时，仍可在播放器重试或获取该曲目的桌面分享码
+
 ## 验收
 
-- 运行 `uv run pytest -q`、`npm --prefix miniprogram test`、`npm --prefix frontend test` 及 `npm --prefix frontend run build -- --mode public`
+- 运行 `uv run pytest -q`、`npm --prefix frontend test` 及 `npm --prefix frontend run build -- --mode public`
 - 检查 TLS、`/api/health`、三音源搜索、直连音频会话、`/song` 的分享预览和匿名 Web 播放
 - 使用已连接的 Android 与鸿蒙真机验证系统媒体控制、锁屏跨曲、上下划和同步歌词，并用同一个已验证邮箱在两个设备上检查收藏和历史同步
 - Android 域名关联需要从包签名提取 SHA-256 指纹，将冒号分隔的指纹设置为 `MUSIC_ANDROID_CERT_SHA256`。鸿蒙可通过分享预览页的「在听见 App 打开」进入单曲落地页

@@ -71,7 +71,7 @@ const player = usePlayer(),
   featured = computed(() => items.value.slice(0, 4)),
   isCurrent = (s: Song) => player.current?.id === s.id
 if (props.desktop) {
-  player.enableDesktop()
+  player.enableDesktop(publicWeb)
   useDesktopMediaSession(player)
   watch(
     () => player.started,
@@ -666,7 +666,13 @@ onUnmounted(() => {
         </div>
       </main>
     </div>
-    <PlayerBar v-show="!playerOpen" :desktop="desktop" @expand="playerOpen = true" />
+    <PlayerBar
+      v-show="!playerOpen"
+      :desktop="desktop"
+      :web="publicWeb"
+      @expand="playerOpen = true"
+      @share="sharing = { song: player.current }"
+    />
     <DesktopPlayer
       v-if="desktop && playerOpen"
       @close="playerOpen = false"
