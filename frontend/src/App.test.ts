@@ -3,7 +3,7 @@ import { createPinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import { api, ApiError, type Song, type SongList } from './api'
-import { searchFromBrowser } from './browser-search'
+import { searchFromBrowser, supplementSearch } from './browser-search'
 import { usePlayer } from './stores/player'
 
 vi.mock('./api', async (original) => ({ ...(await original<object>()), api: vi.fn() }))
@@ -44,6 +44,16 @@ const list: SongList = {
 let app: VueApp, pinia: Pinia, root: HTMLDivElement
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(searchFromBrowser).mockResolvedValue({
+    ...list,
+    items: [],
+    count: 0,
+    search_sources: [
+      { source: 'kuwo', status: 'error', count: 0, stale: false },
+      { source: 'kugou', status: 'error', count: 0, stale: false },
+    ],
+    collection_failed: true,
+  })
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
   vi.mocked(api).mockImplementation(async (path) => (path === '/sources' ? [] : list))
@@ -486,15 +496,19 @@ it('waits for the server retry interval on Web search and then renders results',
     expect(search).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(search).toHaveBeenCalledTimes(2)
+    expect(searchFromBrowser).toHaveBeenCalledTimes(1)
     expect(root.querySelector('.song')?.textContent).toContain(track.title)
   } finally {
     vi.useRealTimers()
   }
 })
 
-it('uses device search without sending the query to the catalog API and can return to cloud mode', async () => {
+it('searches two sources directly without setup and only asks the server for NetEase', async () => {
   app.unmount()
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ email: null })))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ email: null })),
+  )
   try {
     app = createApp(App, { desktop: true, cloud: true, local: false }).use(createPinia())
     app.mount(root)
@@ -504,8 +518,9 @@ it('uses device search without sending the query to the catalog API and can retu
     )!
     navigation.click()
     await nextTick()
-    const toggle = root.querySelector<HTMLButtonElement>('.browser-search button')!
-    toggle.click()
+    const [all, direct] = root.querySelectorAll<HTMLButtonElement>('.browser-search button')
+    expect(all.getAttribute('aria-pressed')).toBe('true')
+    expect(root.textContent).not.toContain('扩展')
     const localTrack: Song = {
       ...track,
       id: 0,
@@ -515,12 +530,21 @@ it('uses device search without sending the query to the catalog API and can retu
       play_source_name: null,
     }
     vi.mocked(searchFromBrowser).mockResolvedValue({
-      data: {
-        ...list,
-        has_more: true,
-        items: [localTrack, { ...localTrack, source_track_id: 'other', title: '另一首歌' }],
-      },
-      scope: 'kugou',
+      ...list,
+      has_more: true,
+      count: 2,
+      items: [
+        { ...localTrack, source: 'kuwo', source_track_id: '123', title: '另一首歌' },
+        localTrack,
+      ],
+      search_sources: [
+        { source: 'kuwo', status: 'ok', count: 1, stale: false },
+        { source: 'kugou', status: 'ok', count: 1, stale: false },
+      ],
+    })
+    vi.mocked(api).mockResolvedValue({
+      ...list,
+      items: [{ ...track, title: '网易歌曲', source: 'netease' }],
     })
     const input = root.querySelector<HTMLInputElement>('.search-page-form input')!
     input.value = '本机中文搜索'
@@ -530,16 +554,61 @@ it('uses device search without sending the query to the catalog API and can retu
       .querySelector('form')!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await rendered()
-    expect(searchFromBrowser).toHaveBeenCalledWith('本机中文搜索', 1, expect.any(AbortSignal))
+    expect(searchFromBrowser).toHaveBeenCalledWith(
+      '本机中文搜索',
+      1,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    )
+    expect(vi.mocked(api).mock.calls.filter(([url]) => url.startsWith('/search'))).toHaveLength(1)
+    expect(api).toHaveBeenCalledWith(expect.stringContaining('&source=netease'), {
+      signal: expect.any(AbortSignal),
+    })
+    expect(root.querySelectorAll('.tr:not(.th)')).toHaveLength(3)
+    expect(root.textContent).toContain('网易歌曲')
+    vi.mocked(api).mockClear()
+    direct.click()
+    await rendered()
     expect(root.querySelectorAll('.tr:not(.th)')).toHaveLength(2)
     expect(root.textContent).toContain('另一首歌')
     expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith('/search'))).toBe(false)
-    toggle.click()
+    all.click()
     await rendered()
     expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith('/search'))).toBe(true)
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('keeps NetEase songs in order across the single-source API page boundary', async () => {
+  const direct: SongList = {
+    ...list,
+    items: [],
+    count: 0,
+    search_sources: [
+      { source: 'kuwo', status: 'ok', count: 0, stale: false },
+      { source: 'kugou', status: 'ok', count: 0, stale: false },
+    ],
+  }
+  const catalog = vi.mocked(api)
+  catalog.mockClear()
+  const songs = Array.from({ length: 22 }, (_, index) => ({
+    ...track,
+    source: 'netease' as const,
+    source_track_id: String(index + 1),
+    id: index + 1,
+  }))
+  catalog.mockResolvedValueOnce({ ...list, items: songs.slice(0, 20), has_more: true })
+  catalog.mockResolvedValueOnce({ ...list, items: songs.slice(20), page: 2 })
+  const signal = new AbortController().signal
+  const fifth = await supplementSearch({ ...direct, page: 5 }, '刀郎', signal)
+  const sixth = await supplementSearch({ ...direct, page: 6 }, '刀郎', signal)
+  expect(fifth.items.map((item) => item.id)).toEqual([17, 18, 19, 20])
+  expect(sixth.items.map((item) => item.id)).toEqual([21, 22])
+  expect(sixth.has_more).toBe(false)
+  expect(
+    catalog.mock.calls.map(([url]) => new URL(url, location.href).searchParams.get('page')),
+  ).toEqual(['1', '2'])
 })
 
 it('shows unverified songs and keeps search rows after an unavailable playback', async () => {

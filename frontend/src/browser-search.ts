@@ -1,6 +1,7 @@
-import type { Song, SongList } from './api'
+import { api, type Song, type SongList } from './api'
 
 const sources = ['kuwo', 'netease', 'kugou'] as const
+const directSources = ['kuwo', 'kugou'] as const
 type SearchSource = (typeof sources)[number]
 type Payloads = Partial<Record<SearchSource, unknown>>
 type Data = Record<string, unknown>
@@ -16,6 +17,7 @@ interface ExtensionRuntime {
 
 const extensionId = 'kofabompeogllhemihfbllgiokdmibbd'
 const pageSize = 4
+const singleSourcePageSize = 20
 
 const object = (value: unknown): Data =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Data) : {}
@@ -46,7 +48,12 @@ function extensionSearch(keyword: string, page: number, signal: AbortSignal) {
   })
 }
 
-function kugouFrame(keyword: string, page: number, signal: AbortSignal) {
+function providerFrame(
+  source: (typeof directSources)[number],
+  keyword: string,
+  page: number,
+  signal: AbortSignal,
+) {
   return new Promise<unknown>((resolve, reject) => {
     signal.throwIfAborted()
     const frame = document.createElement('iframe')
@@ -54,7 +61,8 @@ function kugouFrame(keyword: string, page: number, signal: AbortSignal) {
     frame.setAttribute('sandbox', 'allow-scripts')
     frame.setAttribute('credentialless', '')
     frame.src =
-      '/local-search/kugou-frame.html#' + new URLSearchParams({ q: keyword, page: String(page) })
+      `/local-search/${source}-frame.html#` +
+      new URLSearchParams({ q: keyword, page: String(page) })
     const tidy = () => {
       clearTimeout(timer)
       window.removeEventListener('message', receive)
@@ -69,7 +77,7 @@ function kugouFrame(keyword: string, page: number, signal: AbortSignal) {
       if (
         event.source !== frame.contentWindow ||
         event.origin !== 'null' ||
-        event.data?.type !== 'tingjian-kugou-v1'
+        event.data?.type !== `tingjian-${source}-v1`
       )
         return
       tidy()
@@ -169,7 +177,7 @@ function trackRows(source: SearchSource, payload: unknown): unknown[] | null {
   return Array.isArray(lists) ? lists : null
 }
 
-export function localSongList(
+function localSongList(
   payloads: Payloads,
   selected: readonly SearchSource[],
   page: number,
@@ -188,13 +196,7 @@ export function localSongList(
       more: (rows?.length ?? 0) >= pageSize,
     }
   })
-  const items: Song[] = []
-  for (let index = 0; index < pageSize; index++) {
-    for (const { songs } of results) {
-      const song = songs[index]
-      if (song) items.push(song)
-    }
-  }
+  const items = interleave(results.map((result) => result.songs))
   return {
     items,
     count: items.length,
@@ -214,11 +216,83 @@ export function localSongList(
   }
 }
 
-export async function searchFromBrowser(keyword: string, page: number, signal: AbortSignal) {
+function interleave(groups: Song[][]) {
+  const items: Song[] = []
+  for (let index = 0; index < pageSize; index++) {
+    for (const songs of groups) {
+      if (songs[index]) items.push(songs[index])
+    }
+  }
+  return items
+}
+
+export async function searchFromBrowser(
+  keyword: string,
+  page: number,
+  signal: AbortSignal,
+  onProgress: (partial: SongList) => void,
+) {
   const payloads = await extensionSearch(keyword, page, signal)
   signal.throwIfAborted()
-  if (payloads && typeof payloads === 'object')
-    return { data: localSongList(payloads, sources, page), scope: 'all' as const }
-  const payload = await kugouFrame(keyword, page, signal)
-  return { data: localSongList({ kugou: payload }, ['kugou'], page), scope: 'kugou' as const }
+  if (payloads && typeof payloads === 'object') return localSongList(payloads, sources, page)
+
+  const results: Payloads = {}
+  await Promise.all(
+    directSources.map(async (source) => {
+      results[source] = await providerFrame(source, keyword, page, signal)
+      signal.throwIfAborted()
+      const ready = directSources.filter((name) => Object.hasOwn(results, name))
+      if (ready.length < directSources.length) {
+        const partial = localSongList(results, ready, page)
+        if (partial.items.length) onProgress({ ...partial, refreshing: true })
+      }
+    }),
+  )
+  return localSongList(results, directSources, page)
+}
+
+export async function supplementSearch(local: SongList, keyword: string, signal: AbortSignal) {
+  const ready = local.search_sources?.filter((row) => row.status === 'ok') ?? []
+  const missing = sources.filter((source) => !ready.some((row) => row.source === source))
+  if (!missing.length) return local
+
+  // A single-source API page holds five consecutive four-song groups.
+  const offset = (local.page - 1) * pageSize
+  const single = missing.length === 1
+  const page = single ? Math.floor(offset / singleSourcePageSize) + 1 : local.page
+  const query = new URLSearchParams({ q: keyword, page: String(page) })
+  if (single) query.set('source', missing[0])
+  const cloud = await api<SongList>('/search?' + query, { signal })
+  if (!ready.length) return cloud
+
+  const start = single ? offset % singleSourcePageSize : 0
+  const groups = sources.map((source) => {
+    const list = missing.includes(source) ? cloud : local
+    const songs = list.items.filter((song) => song.source === source)
+    return list === cloud ? songs.slice(start, start + pageSize) : songs
+  })
+  const items = interleave(groups)
+  const search_sources: SongList['search_sources'] = sources.map((source, index) => {
+    const status =
+      ready.find((row) => row.source === source) ??
+      cloud.search_sources?.find((row) => row.source === source)
+    if (status) return status
+    return {
+      source,
+      count: groups[index].length,
+      status: cloud.refreshing ? 'pending' : cloud.stale ? 'error' : 'ok',
+      stale: cloud.stale && groups[index].length > 0,
+    }
+  })
+  return {
+    ...cloud,
+    items,
+    count: items.length,
+    page: local.page,
+    search_sources,
+    has_more:
+      local.page < 100 &&
+      (local.has_more || cloud.has_more || (single && cloud.items.length > start + pageSize)),
+    message: cloud.refreshing || cloud.stale ? cloud.message : null,
+  }
 }

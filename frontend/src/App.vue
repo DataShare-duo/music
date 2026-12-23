@@ -28,7 +28,7 @@ import {
   type SongList,
   type Source,
 } from './api'
-import { searchFromBrowser } from './browser-search'
+import { searchFromBrowser, supplementSearch } from './browser-search'
 import { sameSong, songKey } from './desktop-songs'
 import { usePlayer } from './stores/player'
 import { logoutStorageKey, usePersonal } from './stores/personal'
@@ -59,8 +59,7 @@ const player = usePlayer(),
   source = ref<Source>('kuwo'),
   sources = ref<ProviderSource[]>([]),
   result = ref<SongList | null>(null),
-  browserSearch = ref(false),
-  browserSearchScope = ref<'kugou' | 'all'>(),
+  localOnly = ref(false),
   loading = ref(false),
   error = ref(''),
   searchRetryMessage = ref(''),
@@ -86,7 +85,23 @@ if (props.desktop) {
   )
 }
 const browsing = computed(() => mode.value === 'home' || mode.value === 'search')
-const searchBackoff = computed(() => mode.value === 'search' && searchRetryMessage.value)
+const searchHint = computed(() => {
+  if (!props.desktop) return '选择音乐来源，找到你想听的版本'
+  if (!publicWeb) return '统一检索酷我、网易云和酷狗'
+  if (localOnly.value) {
+    return result.value?.search_sources?.some((item) => item.source === 'netease')
+      ? '本机直搜酷我、网易云和酷狗'
+      : '本机直搜酷我和酷狗'
+  }
+  return '本机直搜酷我和酷狗，云端补充网易云'
+})
+const searchBackoff = computed(
+  () => mode.value === 'search' && !!searched.value && !localOnly.value && searchRetryMessage.value,
+)
+const rowOffset = computed(() => {
+  const groupCount = localOnly.value && result.value?.search_sources?.length !== 3 ? 2 : 3
+  return (page.value - 1) * (publicWeb ? 4 * groupCount : 20)
+})
 const searchEmpty = computed(() => {
   const data = result.value
   if (mode.value !== 'search' || !data || data.refreshing || items.value.length) return
@@ -164,19 +179,35 @@ function openSharedPlayer() {
   playerOpen.value = true
 }
 
+let directPage: SongList | undefined
+async function loadWebSearch(signal: AbortSignal) {
+  const keyword = searched.value
+  if (!directPage) {
+    const local = await searchFromBrowser(keyword, page.value, signal, (partial) => {
+      if (!signal.aborted) result.value = partial
+    })
+    signal.throwIfAborted()
+    directPage = local
+    result.value = { ...local, refreshing: !localOnly.value }
+  }
+  if (localOnly.value) {
+    if (directPage.collection_failed) error.value = '本机暂时无法连接音乐来源'
+    return directPage
+  }
+  if (searchRetryAt > Date.now()) return directPage
+  return supplementSearch(directPage, keyword, signal)
+}
+
 async function load(poll = false) {
+  if (!poll) directPage = undefined
   if (!browsing.value || (props.desktop && document.hidden)) return
   if (mode.value === 'search' && !searched.value.trim()) return
   const searchPage = mode.value === 'search'
-  const onDevice = publicWeb && searchPage && browserSearch.value
-  if (onDevice && poll && (loading.value || result.value)) return
-  const remaining = searchPage && !onDevice ? searchRetryAt - Date.now() : 0
+  const webSearch = publicWeb && searchPage
+  const waitingForCloud = result.value?.refreshing || searchBackoff.value
+  if (webSearch && poll && (loading.value || (result.value && !waitingForCloud))) return
   clearTimeout(timer)
-  if (remaining > 0) {
-    timer = setTimeout(() => void load(true), remaining)
-    return
-  }
-  if (searchPage) searchRetryMessage.value = ''
+  if (searchPage && searchRetryAt <= Date.now()) searchRetryMessage.value = ''
   const token = ++version
   const availabilityRevision = player.availabilityRevision
   controller?.abort()
@@ -190,15 +221,10 @@ async function load(poll = false) {
         : '/home'
       : `/search?q=${encodeURIComponent(searched.value)}${props.desktop ? '' : '&source=' + source.value}&page=${page.value}`
   try {
-    const localResult = onDevice
-      ? await searchFromBrowser(searched.value, page.value, controller.signal)
-      : null
-    const data = localResult?.data ?? (await api<SongList>(path, { signal: controller.signal }))
+    const data = webSearch
+      ? await loadWebSearch(controller.signal)
+      : await api<SongList>(path, { signal: controller.signal })
     if (token !== version) return
-    if (localResult) {
-      browserSearchScope.value = localResult.scope
-      if (data.collection_failed) error.value = '本机暂时无法连接音乐来源'
-    }
     if (!searchPage) {
       player.restoreVerified(data.items, availabilityRevision)
       player.rememberRecommendations(data.items)
@@ -206,6 +232,7 @@ async function load(poll = false) {
     result.value = data
   } catch (e) {
     if (token !== version || (e as Error).name === 'AbortError') return
+    if (webSearch && directPage) result.value = directPage
     if (
       publicWeb &&
       searchPage &&
@@ -223,13 +250,13 @@ async function load(poll = false) {
   } finally {
     if (token === version) {
       loading.value = false
-      if (!onDevice && (!props.desktop || !document.hidden)) {
-        const delay =
-          searchPage && searchRetryMessage.value
-            ? Math.max(0, searchRetryAt - Date.now())
-            : result.value?.refreshing
-              ? 3000
-              : 60000
+      const needsRefresh = !webSearch || result.value?.refreshing || searchBackoff.value
+      if (needsRefresh && (!props.desktop || !document.hidden)) {
+        const delay = searchBackoff.value
+          ? Math.max(0, searchRetryAt - Date.now())
+          : result.value?.refreshing
+            ? 3000
+            : 60000
         timer = setTimeout(() => void load(true), delay)
       }
     }
@@ -256,11 +283,9 @@ function selectSource(value: Source) {
   source.value = value
   changeSource()
 }
-function toggleBrowserSearch() {
-  browserSearch.value = !browserSearch.value
-  browserSearchScope.value = undefined
-  searchRetryAt = 0
-  searchRetryMessage.value = ''
+function setLocalOnly(value: boolean) {
+  if (localOnly.value === value) return
+  localOnly.value = value
   changeSource()
 }
 function changeSource() {
@@ -478,13 +503,7 @@ onUnmounted(() => {
                 <sup v-if="mode === 'home' || searched">{{ items.length }} 首</sup>
               </h2>
               <p>
-                {{
-                  mode === 'home'
-                    ? '热门关键词推荐 · 仅展示已验证完整版'
-                    : desktop
-                      ? '统一检索酷我、网易云和酷狗'
-                      : '选择音乐来源，找到你想听的版本'
-                }}
+                {{ mode === 'home' ? '热门关键词推荐 · 仅展示已验证完整版' : searchHint }}
               </p>
             </div>
             <button v-if="mode === 'home'" class="outline" :disabled="loading" @click="load()">
@@ -502,23 +521,15 @@ onUnmounted(() => {
             />
             <button type="submit" :disabled="!query.trim()">搜索</button>
           </form>
-          <div v-if="mode === 'search' && publicWeb" class="toolbar browser-search">
-            <button
-              type="button"
-              class="outline"
-              :aria-pressed="browserSearch"
-              @click="toggleBrowserSearch"
-            >
-              {{ browserSearch ? '切换到云端搜索' : '使用本机搜索' }}
-            </button>
-            <template v-if="browserSearch && browserSearchScope === 'all'">
-              <span>本机直搜酷我、网易云、酷狗</span>
-            </template>
-            <template v-else-if="browserSearch">
-              <span>浏览器可直搜酷狗</span>
-              <a href="/local-search/extension.tar.gz" download>下载三音源本机搜索扩展</a>
-              <span>解压后在 Chrome 或 Edge 的扩展管理页启用开发者模式，再加载已解压的扩展</span>
-            </template>
+          <div v-if="mode === 'search' && publicWeb" class="toolbar">
+            <div class="sources browser-search" role="group" aria-label="搜索范围">
+              <button type="button" :aria-pressed="!localOnly" @click="setLocalOnly(false)">
+                全部音源
+              </button>
+              <button type="button" :aria-pressed="localOnly" @click="setLocalOnly(true)">
+                仅本机
+              </button>
+            </div>
           </div>
           <div v-if="mode === 'search' && !desktop" class="toolbar">
             <div class="sources" aria-label="搜索音乐来源">
@@ -573,6 +584,7 @@ onUnmounted(() => {
             v-if="
               desktop &&
               mode === 'search' &&
+              !result?.refreshing &&
               result?.search_sources?.some((item) => item.status === 'error')
             "
             class="source-errors"
@@ -621,7 +633,7 @@ onUnmounted(() => {
               :class="{ current: isCurrent(song) }"
               @dblclick="play(song)"
             >
-              <span>{{ String((page - 1) * 20 + i + 1).padStart(2, '0') }}</span
+              <span>{{ String(rowOffset + i + 1).padStart(2, '0') }}</span
               ><button class="song" @click="play(song)">
                 <Cover :url="song.cover_url" :title="song.title" /><span
                   ><b>{{ song.title }}</b
@@ -691,7 +703,11 @@ onUnmounted(() => {
             <button class="outline" :disabled="page === 1" @click="turnPage(-1)">
               <ChevronLeft :size="15" />上一页</button
             ><span>第 {{ page }} 页</span
-            ><button class="outline" :disabled="!result?.has_more" @click="turnPage(1)">
+            ><button
+              class="outline"
+              :disabled="!result?.has_more || page >= 100"
+              @click="turnPage(1)"
+            >
               下一页<ChevronRight :size="15" />
             </button>
           </div>
