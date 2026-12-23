@@ -8,23 +8,23 @@
 
 ### 客户端下载
 
-三个安装包均在 [GitHub Release v0.3.0](https://github.com/DataShare-duo/music/releases/tag/v0.3.0)
+Windows 和 Android 安装包见 [GitHub Release v0.4.0](https://github.com/DataShare-duo/music/releases/tag/v0.4.0)，鸿蒙原生端当前提供 v0.3.0 测试包
 
 | 平台 | 安装包 | 使用条件 |
 | ---- | ------ | -------- |
-| Windows 11 x64 | [Windows v0.3.0 EXE](https://github.com/DataShare-duo/music/releases/download/v0.3.0/Tingjian-Windows-x64-v0.3.0.exe) | 需要 WebView2 Runtime |
-| Android 8.0 及以上 | [Android v0.3.0 APK](https://github.com/DataShare-duo/music/releases/download/v0.3.0/Tingjian-Android-v0.3.0-test.apk) | 已签名测试包，也适用于支持 APK 的鸿蒙设备 |
+| Windows 11 x64 | [Windows v0.4.0 EXE](https://github.com/DataShare-duo/music/releases/download/v0.4.0/Tingjian-Windows-x64-v0.4.0.exe) | 需要 WebView2 Runtime |
+| Android 8.0 及以上 | [Android v0.4.0 APK](https://github.com/DataShare-duo/music/releases/download/v0.4.0/Tingjian-Android-v0.4.0-test.apk) | 已签名测试包，也适用于支持 APK 的鸿蒙设备 |
 | 鸿蒙 5 / 6 | [鸿蒙 v0.3.0 HAP](https://github.com/DataShare-duo/music/releases/download/v0.3.0/Tingjian-HarmonyOS-v0.3.0-unsigned.hap) | 未签名，需在 DevEco Studio 完成调试签名后安装 |
 
-### Windows 桌面版 v0.3.0
+### Windows 桌面版 v0.4.0
 
-- 支持在酷我、网易云和酷狗搜索并播放歌曲，访客可直接使用
+- 支持在酷我、网易云、酷狗、Audius 和 Free Music Archive 搜索并播放歌曲，访客可直接使用
 - 使用与 Web、Android 和鸿蒙共用的邮箱账号，同步头像、收藏、喜欢、最近播放和搜索历史
 - 在「打开分享」下方可打开「客户端下载」，获取 Android 和鸿蒙安装包
 - 登录后从托盘退出并重新打开，应用会恢复有效会话
 - 从 v0.1.1 升级后，登录并在「我的音乐空间」选择「导入本机记录」，可合并旧版个人数据
 
-[查看 v0.3.0 源码](https://github.com/DataShare-duo/music/tree/v0.3.0) · [构建与升级说明](docs/desktop.md) · [下载旧版 v0.1.1 预览包](https://github.com/DataShare-duo/music/releases/download/v0.1.1/Tingjian-Windows-x64-v0.1.1.exe)
+[查看 v0.4.0 源码](https://github.com/DataShare-duo/music/tree/v0.4.0) · [构建与升级说明](docs/desktop.md) · [下载旧版 v0.1.1 预览包](https://github.com/DataShare-duo/music/releases/download/v0.1.1/Tingjian-Windows-x64-v0.1.1.exe)
 
 在装有 WebView2 Runtime 的 Windows 11 x64 上双击 `听见音乐.exe` 启动，点击关闭或最小化会隐藏到系统托盘并继续播放。退出或升级前，请先在托盘菜单选择「退出」
 
@@ -37,7 +37,7 @@
 | 页面或区域 | 使用方法                                                                  |
 | ---------- | ------------------------------------------------------------------------- |
 | 发现音乐   | 随机展示最多 100 首已验证可播放的歌曲，点击“换一批”刷新推荐，点击歌曲播放 |
-| 搜索歌曲   | 输入歌名或歌手，点击“搜索”或按回车，同时检索酷我、网易云和酷狗           |
+| 搜索歌曲   | 输入歌名或歌手，按回车或点击“搜索”，同时检索酷我、网易云、酷狗、Audius 和 Free Music Archive |
 | 底部播放器 | 支持播放、暂停、上一首、下一首、进度拖动和音量调整，并显示实际播放来源    |
 
 搜索直接展示各平台返回的歌曲，点击歌曲时获取可播放的完整音源。首页推荐展示通过完整版验证的歌曲

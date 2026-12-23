@@ -5,13 +5,15 @@ import { version } from '../../package.json'
 
 const props = defineProps<{ mobileOnly?: boolean }>()
 const tag = 'v' + version
-const release = 'https://github.com/DataShare-duo/music/releases/download/' + tag
+const harmonyTag = 'v0.3.0'
+const release = 'https://github.com/DataShare-duo/music/releases/download'
 const clients = [
   {
     title: 'Windows 桌面端',
     icon: Monitor,
     system: 'Windows 11 x64',
     detail: '需要安装 Microsoft Edge WebView2 Runtime',
+    tag,
     file: `Tingjian-Windows-x64-${tag}.exe`,
     format: 'EXE',
     size: '约 80 MiB',
@@ -21,6 +23,7 @@ const clients = [
     icon: Smartphone,
     system: 'Android 8.0 及以上',
     detail: '已签名测试包，也适用于支持 APK 的华为设备',
+    tag,
     file: `Tingjian-Android-${tag}-test.apk`,
     format: 'APK',
     size: '约 13 MiB',
@@ -29,8 +32,9 @@ const clients = [
     title: '鸿蒙端',
     icon: TabletSmartphone,
     system: 'HarmonyOS 5 / 6',
-    detail: '测试包需在 DevEco Studio 为测试设备签名后安装',
-    file: `Tingjian-HarmonyOS-${tag}-unsigned.hap`,
+    detail: '当前提供上一版测试包，需在 DevEco Studio 为测试设备签名后安装',
+    tag: harmonyTag,
+    file: `Tingjian-HarmonyOS-${harmonyTag}-unsigned.hap`,
     format: 'HAP',
     size: '约 340 KiB',
   },
@@ -57,14 +61,14 @@ onMounted(() => title.value?.focus({ preventScroll: true }))
           </span>
           <div>
             <h2>{{ client.title }}</h2>
-            <span class="client-version">{{ tag }}</span>
+            <span class="client-version">{{ client.tag }}</span>
           </div>
         </div>
         <p class="client-system">{{ client.system }}</p>
         <p class="client-detail">{{ client.detail }}</p>
         <a
           class="primary download-action"
-          :href="`${release}/${client.file}`"
+          :href="`${release}/${client.tag}/${client.file}`"
           :aria-label="`下载${client.title} ${client.format}`"
           :target="mobileOnly ? '_blank' : undefined"
           rel="noopener"

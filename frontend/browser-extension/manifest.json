@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "听见音乐本机搜索",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "在听见音乐网页中从本机搜索酷我、网易云和酷狗",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvHgEzYAHHEOHaFDDKb7aUHjl6WUTGhgES8gKMzKSq4FGrYqnReze02tj+tbUpjmxe6Sh/FQzmR4DwWAUJ1yzuM4u4/WEu78YPp8vQmQIcp48jnkiK6WUtAz0ZhTvd8PZMMbyuZK99BErS3RSX3AclCwgXhG/A8VvI1qP6LdkH0c4TszGW43KZdcx7XPIN/p/AfTLE0lSjl/o4h5X8pJdfe5pZPA7w4p8T+9MaeomwPFZwF0fkaXOxv/xxHhN9ZG+jv0p6/yqWULSk6olAnURirBT8cF+A1/Ne/roWUv0irDiqa86kF9pgRatpdN7JW+D2CKavE9zOfDFyxlfk/1BJwIDAQAB",
   "author": "DataShare",
