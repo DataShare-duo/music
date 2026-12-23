@@ -366,6 +366,16 @@ main {
   border-bottom: 1px solid var(--line);
   padding-bottom: 13px;
 }
+.browser-search {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+}
+.browser-search a {
+  color: #38674d;
+  text-decoration: underline;
+}
 .sources {
   display: flex;
   gap: 6px;

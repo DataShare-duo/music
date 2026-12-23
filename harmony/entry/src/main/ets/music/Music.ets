@@ -9,6 +9,7 @@ import {
   Playback, Profile, ProfileEnvelope, RefreshPlayback, Restore, RestoreSong, Song, SongData,
   TokenInput, Tokens, TokenStore, VerifyInput, SOURCES, asError, describe, sleep
 } from './Api';
+import { searchOnDevice } from './DirectSearch';
 
 @Observed
 export class MusicView {
@@ -91,8 +92,7 @@ class Music {
   }
 
   async catalog(query: string, page: number): Promise<Catalog> {
-    const path = query ? '/search?q=' + encodeURIComponent(query) + '&page=' + page : '/home?refill=true';
-    return this.api.request<Catalog>(path);
+    return query ? searchOnDevice(query, page) : this.api.request<Catalog>('/home?refill=true');
   }
 
   private async mediaSession(): Promise<avSession.AVSession> {

@@ -128,14 +128,16 @@ struct Index {
         }
       }
       this.songs = songs;
-      this.notice = '';
+      this.notice = query && value.collection_failed ? '本机暂时无法连接音乐来源' : '';
     }).catch((error: Object) => {
       if (ticket === this.generation) this.notice = describe(error);
     }).finally(() => {
       if (ticket !== this.generation) return;
       this.waiting = false;
-      const delay = this.result?.refreshing ? 3000 : 60000;
-      this.polling = setTimeout(() => this.load(true), delay);
+      if (!query) {
+        const delay = this.result?.refreshing ? 3000 : 60000;
+        this.polling = setTimeout(() => this.load(true), delay);
+      }
     });
   }
 
@@ -339,7 +341,7 @@ struct Index {
               }.width('100%');
             }, (entry: HistoryItem) => entry.key);
           }
-          if (this.searched) Text('搜索结果 · ' + this.songs.length + ' 首').fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK);
+          if (this.searched) Text('本机搜索结果 · ' + this.songs.length + ' 首').fontSize(17).fontWeight(FontWeight.Bold).fontColor(INK);
           if (this.result?.search_sources) {
             Text(this.result.search_sources.map((source: ProviderProgress) => source.name +
               (source.status === 'pending' ? '搜索中' : source.status === 'error' ? '暂不可用' : ' ' + source.count)).join('  '))

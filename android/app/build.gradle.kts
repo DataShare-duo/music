@@ -14,8 +14,8 @@ android {
         applicationId = "com.datashare.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "0.3.0"
         buildConfigField("String", "MUSIC_ORIGIN", "\"" + origin + "\"")
     }
     buildFeatures {

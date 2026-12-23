@@ -15,7 +15,7 @@ from time import monotonic, sleep
 from urllib.request import ProxyHandler, build_opener
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from sqlalchemy.engine import URL
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
@@ -53,6 +53,11 @@ def create_desktop_app(db_path: Path, frontend_dist: Path) -> FastAPI:
     app.include_router(desktop_router)
     app.include_router(cloud_router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[LOOPBACK])
+
+    @app.api_route("/downloads", methods=["GET", "HEAD"], include_in_schema=False)
+    async def downloads(request: Request):
+        return await web_assets.get_response("index.html", request.scope)
+
     app.mount("/", web_assets, name="desktop")
     return app
 

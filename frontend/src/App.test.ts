@@ -3,9 +3,14 @@ import { createPinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import { api, ApiError, type Song, type SongList } from './api'
+import { searchFromBrowser } from './browser-search'
 import { usePlayer } from './stores/player'
 
 vi.mock('./api', async (original) => ({ ...(await original<object>()), api: vi.fn() }))
+vi.mock('./browser-search', async (original) => ({
+  ...(await original<object>()),
+  searchFromBrowser: vi.fn(),
+}))
 const track: Song = {
   id: 1,
   source: 'soda',
@@ -394,11 +399,11 @@ it('opens Web downloads after sharing without interrupting playback', async () =
   expect(document.activeElement?.textContent).toBe('客户端下载')
   expect(root.querySelector('.hero')).toBeNull()
   const packages = [...root.querySelectorAll<HTMLAnchorElement>('.download-list a')]
-  const base = 'https://github.com/DataShare-duo/music/releases/download/v0.2.2/'
+  const base = 'https://github.com/DataShare-duo/music/releases/download/v0.3.0/'
   expect(packages.map((link) => link.href)).toEqual([
-    base + 'Tingjian-Windows-x64-v0.2.2.exe',
-    base + 'Tingjian-Android-v1.0.2-test.apk',
-    base + 'Tingjian-HarmonyOS-v1.0.2-unsigned.hap',
+    base + 'Tingjian-Windows-x64-v0.3.0.exe',
+    base + 'Tingjian-Android-v0.3.0-test.apk',
+    base + 'Tingjian-HarmonyOS-v0.3.0-unsigned.hap',
   ])
   expect(root.querySelector('.download-list')?.textContent).toContain('签名后安装')
   expect(root.querySelector('audio')).toBe(audio)
@@ -414,7 +419,7 @@ it('opens Web downloads after sharing without interrupting playback', async () =
   expect(location.pathname).toBe('/downloads')
 })
 
-it('loads the download URL directly in Web mode and hides it in the desktop app', async () => {
+it('opens the desktop download page with only the Android and HarmonyOS packages', async () => {
   app.unmount()
   history.replaceState(null, '', '/downloads')
   vi.mocked(api).mockClear()
@@ -425,11 +430,26 @@ it('loads the download URL directly in Web mode and hides it in the desktop app'
   expect(vi.mocked(api).mock.calls.some(([path]) => path === '/home')).toBe(false)
 
   app.unmount()
+  history.replaceState(null, '', '/#desktop-key=local-test-key')
   app = createApp(App, { desktop: true, cloud: true, local: true }).use(createPinia())
   app.mount(root)
-  expect(root.querySelector('#client-downloads-title')).toBeNull()
-  expect(root.querySelector('a[href="/downloads"]')).toBeNull()
-  expect(root.querySelector('.hero')).not.toBeNull()
+  const sidebar = root.querySelector('aside')!
+  const share = [...sidebar.querySelectorAll('button')].find((item) =>
+    item.textContent?.includes('打开分享'),
+  )!
+  const downloads = sidebar.querySelector<HTMLAnchorElement>('a[href="/downloads"]')!
+  expect(share.nextElementSibling).toBe(downloads)
+  downloads.click()
+  await nextTick()
+  expect(location.pathname).toBe('/downloads')
+  expect(location.hash).toBe('#desktop-key=local-test-key')
+  expect(root.querySelector('#client-downloads-title')?.textContent).toBe('客户端下载')
+  const packages = [...root.querySelectorAll<HTMLAnchorElement>('.download-list a')]
+  expect(packages.map((item) => item.href.split('/').at(-1))).toEqual([
+    'Tingjian-Android-v0.3.0-test.apk',
+    'Tingjian-HarmonyOS-v0.3.0-unsigned.hap',
+  ])
+  expect(packages.every((item) => item.target === '_blank')).toBe(true)
 })
 
 it('waits for the server retry interval on Web search and then renders results', async () => {
@@ -469,6 +489,56 @@ it('waits for the server retry interval on Web search and then renders results',
     expect(root.querySelector('.song')?.textContent).toContain(track.title)
   } finally {
     vi.useRealTimers()
+  }
+})
+
+it('uses device search without sending the query to the catalog API and can return to cloud mode', async () => {
+  app.unmount()
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ email: null })))
+  try {
+    app = createApp(App, { desktop: true, cloud: true, local: false }).use(createPinia())
+    app.mount(root)
+    await rendered()
+    const navigation = [...root.querySelectorAll<HTMLButtonElement>('aside button')].find(
+      (button) => button.textContent?.includes('搜索歌曲'),
+    )!
+    navigation.click()
+    await nextTick()
+    const toggle = root.querySelector<HTMLButtonElement>('.browser-search button')!
+    toggle.click()
+    const localTrack: Song = {
+      ...track,
+      id: 0,
+      source: 'kugou',
+      source_track_id: 'trackhash',
+      play_source: null,
+      play_source_name: null,
+    }
+    vi.mocked(searchFromBrowser).mockResolvedValue({
+      data: {
+        ...list,
+        has_more: true,
+        items: [localTrack, { ...localTrack, source_track_id: 'other', title: '另一首歌' }],
+      },
+      scope: 'kugou',
+    })
+    const input = root.querySelector<HTMLInputElement>('.search-page-form input')!
+    input.value = '本机中文搜索'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    root
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await rendered()
+    expect(searchFromBrowser).toHaveBeenCalledWith('本机中文搜索', 1, expect.any(AbortSignal))
+    expect(root.querySelectorAll('.tr:not(.th)')).toHaveLength(2)
+    expect(root.textContent).toContain('另一首歌')
+    expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith('/search'))).toBe(false)
+    toggle.click()
+    await rendered()
+    expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith('/search'))).toBe(true)
+  } finally {
+    vi.unstubAllGlobals()
   }
 })
 

@@ -54,6 +54,32 @@ afterEach(() => {
 })
 
 describe('player state and playback lifecycle', () => {
+  it('restores only selected device results and advances by provider track identity', async () => {
+    const first: Song = { ...song(1), id: 0, source: 'kugou', source_track_id: 'aaa' }
+    const second: Song = { ...song(2), id: 0, source: 'kuwo', source_track_id: 'bbb' }
+    vi.mocked(post).mockImplementation(async (path, raw) => {
+      if (path !== '/desktop/songs/restore') return playback()
+      const selected = (raw as { source: string }).source === 'kugou' ? first : second
+      return { status: 'available', song: { ...selected, id: selected === first ? 11 : 22 } }
+    })
+    player.enableDesktop(true)
+    await player.play(second, [first, second])
+    expect(post).toHaveBeenNthCalledWith(
+      1,
+      '/desktop/songs/restore',
+      { source: 'kuwo', source_track_id: 'bbb', query_hint: second.title, metadata_only: true },
+      { signal: expect.any(AbortSignal) },
+    )
+    expect(player.current?.id).toBe(22)
+    expect(post).toHaveBeenNthCalledWith(2, '/songs/22/playbacks', {
+      client_request_id: expect.any(String),
+    })
+    await player.next(1)
+    expect(player.current?.id).toBe(11)
+    await player.next(1)
+    expect(player.current?.id).toBe(22)
+  })
+
   it('requests a fresh session only on song selection, counts actual playing once', async () => {
     await player.play(song(), [song(), song(2)])
     expect(post).toHaveBeenCalledTimes(1)

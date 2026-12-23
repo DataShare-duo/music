@@ -80,6 +80,7 @@ async def test_desktop_build_serves_same_origin_and_migrates_its_own_database(tm
             transport=ASGITransport(app=app), base_url="http://127.0.0.1"
         ) as client:
             assert "听见音乐" in (await client.get("/")).text
+            assert (await client.get("/downloads")).text == (await client.get("/")).text
             assert (await client.get("/player.js")).status_code == 200
             assert (await client.get("/api/health")).json() == {"status": "ok", "database": "ok"}
             assert (await client.get("/", headers={"Host": "example.test"})).status_code == 400

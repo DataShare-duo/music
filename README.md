@@ -8,22 +8,23 @@
 
 ### 客户端下载
 
-三个安装包均在 [GitHub Release v0.2.2](https://github.com/DataShare-duo/music/releases/tag/v0.2.2)
+三个安装包均在 [GitHub Release v0.3.0](https://github.com/DataShare-duo/music/releases/tag/v0.3.0)
 
 | 平台 | 安装包 | 使用条件 |
 | ---- | ------ | -------- |
-| Windows 11 x64 | [Windows v0.2.2 EXE](https://github.com/DataShare-duo/music/releases/download/v0.2.2/Tingjian-Windows-x64-v0.2.2.exe) | 需要 WebView2 Runtime |
-| Android 8.0 及以上 | [Android v1.0.2 APK](https://github.com/DataShare-duo/music/releases/download/v0.2.2/Tingjian-Android-v1.0.2-test.apk) | 已签名测试包，也适用于支持 APK 的鸿蒙设备 |
-| 鸿蒙 5 / 6 | [鸿蒙 v1.0.2 HAP](https://github.com/DataShare-duo/music/releases/download/v0.2.2/Tingjian-HarmonyOS-v1.0.2-unsigned.hap) | 未签名，需在 DevEco Studio 完成调试签名后安装 |
+| Windows 11 x64 | [Windows v0.3.0 EXE](https://github.com/DataShare-duo/music/releases/download/v0.3.0/Tingjian-Windows-x64-v0.3.0.exe) | 需要 WebView2 Runtime |
+| Android 8.0 及以上 | [Android v0.3.0 APK](https://github.com/DataShare-duo/music/releases/download/v0.3.0/Tingjian-Android-v0.3.0-test.apk) | 已签名测试包，也适用于支持 APK 的鸿蒙设备 |
+| 鸿蒙 5 / 6 | [鸿蒙 v0.3.0 HAP](https://github.com/DataShare-duo/music/releases/download/v0.3.0/Tingjian-HarmonyOS-v0.3.0-unsigned.hap) | 未签名，需在 DevEco Studio 完成调试签名后安装 |
 
-### Windows 桌面版 v0.2.2
+### Windows 桌面版 v0.3.0
 
 - 支持在酷我、网易云和酷狗搜索并播放歌曲，访客可直接使用
 - 使用与 Web、Android 和鸿蒙共用的邮箱账号，同步头像、收藏、喜欢、最近播放和搜索历史
-- 升级后登录一次，从托盘退出并重新打开后会恢复登录
+- 在「打开分享」下方可打开「客户端下载」，获取 Android 和鸿蒙安装包
+- 登录后从托盘退出并重新打开，应用会恢复有效会话
 - 从 v0.1.1 升级后，登录并在「我的音乐空间」选择「导入本机记录」，可合并旧版个人数据
 
-[查看 v0.2.2 源码](https://github.com/DataShare-duo/music/tree/v0.2.2) · [构建与升级说明](docs/desktop.md) · [下载旧版 v0.1.1 预览包](https://github.com/DataShare-duo/music/releases/download/v0.1.1/Tingjian-Windows-x64-v0.1.1.exe)
+[查看 v0.3.0 源码](https://github.com/DataShare-duo/music/tree/v0.3.0) · [构建与升级说明](docs/desktop.md) · [下载旧版 v0.1.1 预览包](https://github.com/DataShare-duo/music/releases/download/v0.1.1/Tingjian-Windows-x64-v0.1.1.exe)
 
 在装有 WebView2 Runtime 的 Windows 11 x64 上双击 `听见音乐.exe` 启动，点击关闭或最小化会隐藏到系统托盘并继续播放。退出或升级前，请先在托盘菜单选择「退出」
 

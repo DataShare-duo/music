@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api, post, ApiError, sourceNames, type Playback, type Song, type SongList } from '../api'
-import { songKey, wait } from '../desktop-songs'
+import { restoreSong, sameSong, songKey, wait } from '../desktop-songs'
 
 const continuationBackoff: Record<string, number> = { rate_limited: 60_000, service_busy: 5_000 }
 
@@ -42,6 +42,7 @@ export const usePlayer = defineStore('player', () => {
   let desktopEnabled = false
   let keepUnavailableSelection = false
   let continuation: AbortController | null = null
+  let pendingRestore: AbortController | null = null
   let playErrorCode = ''
   let recommendations: Song[] = []
   let recommendationsExpire = 0
@@ -199,6 +200,7 @@ export const usePlayer = defineStore('player', () => {
     deferClick = !!automatic,
   ) {
     if (automatic?.aborted) return
+    pendingRestore?.abort()
     if (!automatic) {
       cancelContinuation()
       resumeContinuation.value = false
@@ -221,13 +223,32 @@ export const usePlayer = defineStore('player', () => {
     event('切换歌曲 · ' + song.title)
     message.value = '正在实时获取音乐链接…'
     try {
-      const path = (deferClick ? '/desktop' : '') + '/songs/' + song.id + '/playbacks'
+      let selected = song
+      if (song.id === 0) {
+        const lookup = new AbortController()
+        pendingRestore = lookup
+        try {
+          selected = await restoreSong(
+            song,
+            automatic ?? lookup.signal,
+            (progress) => {
+              if (token === generation && progress) message.value = progress
+            },
+            true,
+          )
+        } finally {
+          if (pendingRestore === lookup) pendingRestore = null
+        }
+        if (token !== generation) return
+        current.value = selected
+      }
+      const path = (deferClick ? '/desktop' : '') + '/songs/' + selected.id + '/playbacks'
       const data = { client_request_id: requestId() }
       const result = deferClick
         ? await post<Playback>(path, { ...data, defer_click: true }, { signal: automatic })
         : await post<Playback>(path, data)
       if (token !== generation || !audio) return
-      if (result.audio_kind === 'full') restoreVerified([song], requestRevision)
+      if (result.audio_kind === 'full') restoreVerified([selected], requestRevision)
       session.value = result
       message.value = ''
       audio.src = result.stream_url
@@ -423,11 +444,11 @@ export const usePlayer = defineStore('player', () => {
 
   async function next(direction: number, automatic = false) {
     if (!current.value || !queue.value.length) return
-    const index = queue.value.findIndex((song) => song.id === current.value?.id)
+    const index = queue.value.findIndex((song) => sameSong(song, current.value))
     const target = index + direction
     if (automatic && target >= queue.value.length) return
     const song = queue.value[(target + queue.value.length) % queue.value.length]
-    if (song && (!desktopEnabled || song.id !== current.value.id)) await play(song)
+    if (song && (!desktopEnabled || !sameSong(song, current.value))) await play(song)
   }
 
   function seek(value: number) {
@@ -440,6 +461,7 @@ export const usePlayer = defineStore('player', () => {
   }
   function detach() {
     cancelContinuation()
+    pendingRestore?.abort()
     generation++
     audio?.pause()
     for (const [name, callback] of listeners) audio?.removeEventListener(name, callback)

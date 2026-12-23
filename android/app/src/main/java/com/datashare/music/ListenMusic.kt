@@ -155,19 +155,19 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
 
     LaunchedEffect(screen, committed, page, version, visible) {
         if (!visible || (screen != "home" && screen != "search") || (screen == "search" && committed.isEmpty())) return@LaunchedEffect
+        val onHome = screen == "home"
         loading = songs.isEmpty()
-        val path = if (screen == "home") "/home?refill=true" else
-            "/search?q=" + Uri.encode(committed) + "&page=$page"
         while (true) {
             try {
-                result = engine.api.request(path)
+                result = if (onHome) engine.api.request("/home?refill=true") else searchOnDevice(committed, page)
                 val list = result.rows("items").map(Song::read)
-                songs = if (screen == "home" && version % 2 == 1) list.shuffled() else list
-                if (screen == "home") engine.recommendations = list
-                error = ""
+                songs = if (onHome && version % 2 == 1) list.shuffled() else list
+                if (onHome) engine.recommendations = list
+                error = if (!onHome && result.optBoolean("collection_failed")) "本机暂时无法连接音乐来源" else ""
             } catch (problem: CancellationException) { throw problem }
             catch (problem: Exception) { error = problem.userMessage() }
             loading = false
+            if (!onHome) break
             delay(if (result.optBoolean("refreshing")) 3000 else 60000)
         }
     }
@@ -296,7 +296,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
                                 }
                             }
                             if (committed.isNotBlank()) item {
-                                Text("搜索结果 · ${songs.size} 首", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("本机搜索结果 · ${songs.size} 首", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
                             val progress = result.rows("search_sources")
                             if (progress.isNotEmpty()) item {
@@ -315,7 +315,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         if (error.isNotBlank()) item { Text(error, color = Pine); TextButton({ version++ }) { Text("重试") } }
-                        items(songs, key = { it.id }) { song ->
+                        items(songs, key = { it.key }) { song ->
                             SongRow(song, engine.current?.key == song.key) {
                                 if (engine.current?.key == song.key) engine.toggle() else engine.play(song, songs)
                             }

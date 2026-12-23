@@ -7,6 +7,11 @@ export type SavedSong = Pick<
 
 export const songKey = (song: SavedSong) => [song.source, song.source_track_id].join(':')
 
+export function sameSong(a: Song, b: Song | null | undefined) {
+  if (!b) return false
+  return a.id > 0 && b.id > 0 ? a.id === b.id : songKey(a) === songKey(b)
+}
+
 export function savedSong(song: SavedSong): SavedSong {
   const { source, source_track_id, title, artist, album, cover_url, duration } = song
   return { source, source_track_id, title, artist, album, cover_url, duration }

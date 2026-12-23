@@ -16,6 +16,12 @@
 	handle @server {
 		reverse_proxy api:80
 	}
+	@kugouSearch path /local-search/kugou-frame.html
+	handle @kugouSearch {
+		header Content-Security-Policy "default-src 'none'; script-src 'self' https://songsearch.kugou.com/song_search_v2; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; sandbox allow-scripts"
+		root * /srv
+		file_server
+	}
 	handle {
 		root * /srv
 		try_files {path} /index.html

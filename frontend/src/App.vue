@@ -28,6 +28,8 @@ import {
   type SongList,
   type Source,
 } from './api'
+import { searchFromBrowser } from './browser-search'
+import { sameSong, songKey } from './desktop-songs'
 import { usePlayer } from './stores/player'
 import { logoutStorageKey, usePersonal } from './stores/personal'
 import Cover from './components/Cover.vue'
@@ -42,6 +44,7 @@ import { useDesktopMediaSession } from './media-session'
 
 const props = defineProps<{ desktop?: boolean; cloud?: boolean; local?: boolean }>()
 const publicWeb = props.cloud && !props.local
+const showDownloads = props.cloud
 const downloadsPath = '/downloads'
 const atDownloads = () => location.pathname.replace(/\/$/, '') === downloadsPath
 const personal = usePersonal()
@@ -49,13 +52,15 @@ if (props.cloud) personal.configureCloud(props.local)
 const webSources = ['kuwo', 'netease', 'kugou'] as const
 const player = usePlayer(),
   mode = ref<'home' | 'search' | 'mine' | 'diagnostics' | 'downloads'>(
-    publicWeb && atDownloads() ? 'downloads' : 'home',
+    showDownloads && atDownloads() ? 'downloads' : 'home',
   ),
   query = ref(''),
   searched = ref(''),
   source = ref<Source>('kuwo'),
   sources = ref<ProviderSource[]>([]),
   result = ref<SongList | null>(null),
+  browserSearch = ref(false),
+  browserSearchScope = ref<'kugou' | 'all'>(),
   loading = ref(false),
   error = ref(''),
   searchRetryMessage = ref(''),
@@ -69,7 +74,7 @@ const player = usePlayer(),
     ),
   ),
   featured = computed(() => items.value.slice(0, 4)),
-  isCurrent = (s: Song) => player.current?.id === s.id
+  isCurrent = (s: Song) => sameSong(s, player.current)
 if (props.desktop) {
   player.enableDesktop(publicWeb)
   useDesktopMediaSession(player)
@@ -142,10 +147,11 @@ function syncDownloads() {
   else if (mode.value === 'downloads') home()
 }
 
-if (publicWeb) {
+if (showDownloads) {
   watch(mode, (next, previous) => {
-    if (next === 'downloads' && !atDownloads()) history.pushState(null, '', downloadsPath)
-    else if (previous === 'downloads' && atDownloads()) history.pushState(null, '', '/')
+    const fragment = props.local ? location.hash : ''
+    if (next === 'downloads' && !atDownloads()) history.pushState(null, '', downloadsPath + fragment)
+    else if (previous === 'downloads' && atDownloads()) history.pushState(null, '', '/' + fragment)
   })
 }
 
@@ -162,7 +168,9 @@ async function load(poll = false) {
   if (!browsing.value || (props.desktop && document.hidden)) return
   if (mode.value === 'search' && !searched.value.trim()) return
   const searchPage = mode.value === 'search'
-  const remaining = searchPage ? searchRetryAt - Date.now() : 0
+  const onDevice = publicWeb && searchPage && browserSearch.value
+  if (onDevice && poll && (loading.value || result.value)) return
+  const remaining = searchPage && !onDevice ? searchRetryAt - Date.now() : 0
   clearTimeout(timer)
   if (remaining > 0) {
     timer = setTimeout(() => void load(true), remaining)
@@ -182,8 +190,15 @@ async function load(poll = false) {
         : '/home'
       : `/search?q=${encodeURIComponent(searched.value)}${props.desktop ? '' : '&source=' + source.value}&page=${page.value}`
   try {
-    const data = await api<SongList>(path, { signal: controller.signal })
+    const localResult = onDevice
+      ? await searchFromBrowser(searched.value, page.value, controller.signal)
+      : null
+    const data = localResult?.data ?? (await api<SongList>(path, { signal: controller.signal }))
     if (token !== version) return
+    if (localResult) {
+      browserSearchScope.value = localResult.scope
+      if (data.collection_failed) error.value = '本机暂时无法连接音乐来源'
+    }
     if (!searchPage) {
       player.restoreVerified(data.items, availabilityRevision)
       player.rememberRecommendations(data.items)
@@ -208,7 +223,7 @@ async function load(poll = false) {
   } finally {
     if (token === version) {
       loading.value = false
-      if (!props.desktop || !document.hidden) {
+      if (!onDevice && (!props.desktop || !document.hidden)) {
         const delay =
           searchPage && searchRetryMessage.value
             ? Math.max(0, searchRetryAt - Date.now())
@@ -239,6 +254,13 @@ function home() {
 }
 function selectSource(value: Source) {
   source.value = value
+  changeSource()
+}
+function toggleBrowserSearch() {
+  browserSearch.value = !browserSearch.value
+  browserSearchScope.value = undefined
+  searchRetryAt = 0
+  searchRetryMessage.value = ''
   changeSource()
 }
 function changeSource() {
@@ -287,7 +309,7 @@ const syncAccount = (event: StorageEvent) => {
   if (event.key === logoutStorageKey) personal.syncLogout(event.newValue === '1')
 }
 onMounted(() => {
-  if (publicWeb) window.addEventListener('popstate', syncDownloads)
+  if (showDownloads) window.addEventListener('popstate', syncDownloads)
   window.addEventListener('focus', refreshWhenVisible)
   document.addEventListener('visibilitychange', refreshWhenVisible)
   window.addEventListener('online', refreshAccount)
@@ -302,7 +324,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   ++version
-  if (publicWeb) window.removeEventListener('popstate', syncDownloads)
+  if (showDownloads) window.removeEventListener('popstate', syncDownloads)
   window.removeEventListener('focus', refreshWhenVisible)
   document.removeEventListener('visibilitychange', refreshWhenVisible)
   window.removeEventListener('online', refreshAccount)
@@ -325,7 +347,7 @@ onUnmounted(() => {
       </button>
       <button v-if="desktop" @click="sharing = { song: null }"><Link2 :size="19" />打开分享</button>
       <a
-        v-if="publicWeb"
+        v-if="showDownloads"
         class="downloads-nav"
         :class="{ active: mode === 'downloads' }"
         :href="downloadsPath"
@@ -369,7 +391,7 @@ onUnmounted(() => {
             <Link2 :size="17" />打开分享
           </button>
           <a
-            v-if="publicWeb"
+            v-if="showDownloads"
             class="downloads-nav"
             :class="{ active: mode === 'downloads' }"
             :href="downloadsPath"
@@ -379,7 +401,7 @@ onUnmounted(() => {
             <Download :size="17" aria-hidden="true" />客户端下载
           </a>
         </nav>
-        <ClientDownloads v-if="mode === 'downloads'" />
+        <ClientDownloads v-if="mode === 'downloads'" :mobile-only="local" />
         <CloudAccount v-if="cloud && mode === 'mine'" :import-legacy="local" />
         <DesktopLibrary
           v-if="mode === 'mine' && (!cloud || personal.active)"
@@ -480,6 +502,24 @@ onUnmounted(() => {
             />
             <button type="submit" :disabled="!query.trim()">搜索</button>
           </form>
+          <div v-if="mode === 'search' && publicWeb" class="toolbar browser-search">
+            <button
+              type="button"
+              class="outline"
+              :aria-pressed="browserSearch"
+              @click="toggleBrowserSearch"
+            >
+              {{ browserSearch ? '切换到云端搜索' : '使用本机搜索' }}
+            </button>
+            <template v-if="browserSearch && browserSearchScope === 'all'">
+              <span>本机直搜酷我、网易云、酷狗</span>
+            </template>
+            <template v-else-if="browserSearch">
+              <span>浏览器可直搜酷狗</span>
+              <a href="/local-search/extension.tar.gz" download>下载三音源本机搜索扩展</a>
+              <span>解压后在 Chrome 或 Edge 的扩展管理页启用开发者模式，再加载已解压的扩展</span>
+            </template>
+          </div>
           <div v-if="mode === 'search' && !desktop" class="toolbar">
             <div class="sources" aria-label="搜索音乐来源">
               <button
@@ -575,7 +615,7 @@ onUnmounted(() => {
             </div>
             <div
               v-for="(song, i) in items"
-              :key="song.id"
+              :key="song.id || songKey(song)"
               class="tr"
               role="row"
               :class="{ current: isCurrent(song) }"

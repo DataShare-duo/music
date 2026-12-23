@@ -1,40 +1,43 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Download, Monitor, Smartphone, TabletSmartphone } from 'lucide-vue-next'
+import { version } from '../../package.json'
 
-const release = 'https://github.com/DataShare-duo/music/releases/download/v0.2.2'
+const props = defineProps<{ mobileOnly?: boolean }>()
+const tag = 'v' + version
+const release = 'https://github.com/DataShare-duo/music/releases/download/' + tag
 const clients = [
   {
     title: 'Windows 桌面端',
     icon: Monitor,
-    version: 'v0.2.2',
     system: 'Windows 11 x64',
     detail: '需要安装 Microsoft Edge WebView2 Runtime',
-    file: 'Tingjian-Windows-x64-v0.2.2.exe',
+    file: `Tingjian-Windows-x64-${tag}.exe`,
     format: 'EXE',
-    size: '79.3 MiB',
+    size: '约 80 MiB',
   },
   {
     title: '安卓端',
     icon: Smartphone,
-    version: 'v1.0.2',
     system: 'Android 8.0 及以上',
     detail: '已签名测试包，也适用于支持 APK 的华为设备',
-    file: 'Tingjian-Android-v1.0.2-test.apk',
+    file: `Tingjian-Android-${tag}-test.apk`,
     format: 'APK',
     size: '约 13 MiB',
   },
   {
     title: '鸿蒙端',
     icon: TabletSmartphone,
-    version: 'v1.0.2',
     system: 'HarmonyOS 5 / 6',
     detail: '测试包需在 DevEco Studio 为测试设备签名后安装',
-    file: 'Tingjian-HarmonyOS-v1.0.2-unsigned.hap',
+    file: `Tingjian-HarmonyOS-${tag}-unsigned.hap`,
     format: 'HAP',
-    size: '318 KiB',
+    size: '约 340 KiB',
   },
 ]
+const visibleClients = computed(() =>
+  props.mobileOnly ? clients.filter((client) => client.format !== 'EXE') : clients,
+)
 
 const title = ref<HTMLHeadingElement>()
 onMounted(() => title.value?.focus({ preventScroll: true }))
@@ -47,14 +50,14 @@ onMounted(() => title.value?.focus({ preventScroll: true }))
       <p>客户端与网页版共用账号，收藏、喜欢和播放历史可跨设备同步</p>
     </header>
     <ul class="download-list">
-      <li v-for="client in clients" :key="client.file" class="download-card">
+      <li v-for="client in visibleClients" :key="client.file" class="download-card">
         <div class="platform-heading">
           <span class="platform-icon">
             <component :is="client.icon" :size="25" aria-hidden="true" />
           </span>
           <div>
             <h2>{{ client.title }}</h2>
-            <span class="client-version">{{ client.version }}</span>
+            <span class="client-version">{{ tag }}</span>
           </div>
         </div>
         <p class="client-system">{{ client.system }}</p>
@@ -63,6 +66,8 @@ onMounted(() => title.value?.focus({ preventScroll: true }))
           class="primary download-action"
           :href="`${release}/${client.file}`"
           :aria-label="`下载${client.title} ${client.format}`"
+          :target="mobileOnly ? '_blank' : undefined"
+          rel="noopener"
         >
           <Download :size="17" aria-hidden="true" />下载 {{ client.format }}
           <span>{{ client.size }}</span>

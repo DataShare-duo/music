@@ -14,8 +14,8 @@ import {
   Star,
   X,
 } from 'lucide-vue-next'
-import { api, sourceNames, time, type Source } from '../api'
-import { songKey } from '../desktop-songs'
+import { api, sourceNames, time, type Song, type Source } from '../api'
+import { sameSong, songKey } from '../desktop-songs'
 import { usePersonal, type MarkKind } from '../stores/personal'
 import { usePlayer } from '../stores/player'
 import Cover from './Cover.vue'
@@ -125,11 +125,10 @@ function showQueue() {
     queueBox.value?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }),
   )
 }
-function selectQueueSong(id: number) {
+function selectQueueSong(next: Song) {
   queueOpen.value = false
   cancelSwipe()
-  const next = player.queue.find((item) => item.id === id)
-  if (next && id !== song.value?.id) void player.play(next)
+  if (!sameSong(next, song.value)) void player.play(next)
 }
 function toggleLyrics() {
   cancelSwipe()
@@ -158,7 +157,7 @@ const shifting = ref(false)
 let gesture: { id: number; x: number; y: number; at: number } | null = null
 let shiftTimer: ReturnType<typeof setTimeout> | undefined
 let shiftToken = 0
-let ownSong: number | undefined
+let ownSong: string | undefined
 
 function cancelSwipe() {
   gesture = null
@@ -200,12 +199,12 @@ function swipeEnd(event: PointerEvent) {
     cancelSwipe()
     return
   }
-  const current = song.value?.id
+  const current = song.value
   const list = player.queue
-  const index = list.findIndex((item) => item.id === current)
+  const index = list.findIndex((item) => sameSong(item, current))
   const direction = dy < 0 ? 1 : -1
   const target = list[(index + direction + list.length) % list.length]
-  if (!target || target.id === current) {
+  if (!current || !target || sameSong(target, current)) {
     cancelSwipe()
     return
   }
@@ -218,13 +217,13 @@ function swipeEnd(event: PointerEvent) {
   shiftTimer = setTimeout(() => {
     if (
       token !== shiftToken ||
-      song.value?.id !== current ||
-      !player.queue.some((item) => item.id === target.id)
+      !sameSong(current, song.value) ||
+      !player.queue.some((item) => sameSong(item, target))
     ) {
       cancelSwipe()
       return
     }
-    ownSong = target.id
+    ownSong = songKey(target)
     transitionMs.value = 0
     offset.value = direction * 120
     void player.play(target)
@@ -245,9 +244,9 @@ function swipeEnd(event: PointerEvent) {
   }, transitionMs.value)
 }
 watch(
-  () => song.value?.id,
-  (id) => {
-    if (id === ownSong && ownSong !== undefined) ownSong = undefined
+  () => song.value && songKey(song.value),
+  (key) => {
+    if (key === ownSong && ownSong !== undefined) ownSong = undefined
     else cancelSwipe()
   },
 )
@@ -452,17 +451,17 @@ onUnmounted(() => {
           <p v-if="!player.queue.length">当前没有歌曲</p>
           <button
             v-for="item in player.queue"
-            :key="item.id"
+            :key="item.id || songKey(item)"
             class="queue-row"
-            :aria-current="item.id === song?.id"
-            @click="selectQueueSong(item.id)"
+            :aria-current="sameSong(item, song)"
+            @click="selectQueueSong(item)"
           >
             <Cover :url="item.cover_url" :title="item.title" />
             <span
               ><strong>{{ item.title }}</strong
               ><small>{{ item.artist }}</small></span
             >
-            <span v-if="item.id === song?.id">当前歌曲</span>
+            <span v-if="sameSong(item, song)">当前歌曲</span>
             <Play v-else :size="16" />
           </button>
         </div>
