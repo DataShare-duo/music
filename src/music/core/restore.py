@@ -8,6 +8,15 @@ from music.core.errors import AppError
 from music.db.models import Song, now
 
 
+async def search_metadata(service, source, hint):
+    result = await service.search(source, hint, 1)
+    task = service.search_tasks.get(service.search_key(source, hint, 1))
+    if task:
+        await asyncio.shield(task)
+        result = await service.search(source, hint, 1)
+    return result.items
+
+
 async def restore_with_timeout(service, source, track_id, query_hint, *, metadata_only=False):
     hint = query_hint.strip()
     if not hint:
@@ -39,12 +48,7 @@ async def restore_song(service, source, track_id, hint, *, metadata_only=False):
                     "message": "当前未能恢复此平台歌曲，稍后再试",
                 }
             async with asyncio.timeout(service.settings.full_audio_verify_timeout):
-                await service.search(source, hint, 1)
-                # Wait only for metadata, not for audio verification of the whole search batch.
-                search_key = service.search_key(source, hint, 1)
-                task = service.search_tasks.get(search_key)
-                if task:
-                    await asyncio.shield(task)
+                await search_metadata(service, source, hint)
                 async with service.db.sessions() as db:
                     song = await db.scalar(
                         select(Song).where(Song.source == source, Song.source_track_id == track_id)

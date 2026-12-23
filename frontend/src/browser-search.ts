@@ -1,4 +1,5 @@
 import { api, type Song, type SongList } from './api'
+import type { SavedSong } from './desktop-songs'
 
 const sources = ['kuwo', 'netease', 'kugou'] as const
 const directSources = ['kuwo', 'kugou'] as const
@@ -147,20 +148,30 @@ function normalizeSong(source: SearchSource, value: unknown): Song | null {
   const title = text(fields.title)
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(fields.id) || !title) return null
   const cover = text(fields.cover)
+  return browserSong(
+    {
+      source,
+      source_track_id: fields.id,
+      title,
+      artist: text(fields.artist) || '未知歌手',
+      album: text(fields.album),
+      cover_url: cover.startsWith('https://') ? cover : '',
+      duration: Number.isFinite(fields.duration) && fields.duration > 0 ? fields.duration : 0,
+    },
+    source === 'kuwo' && String(object(row.payInfo).listen_fragment) === '1',
+  )
+}
+
+export function browserSong(song: SavedSong, previewOnly = false): Song {
   return {
+    ...song,
     id: 0,
-    source,
-    source_track_id: fields.id,
-    title,
-    artist: text(fields.artist) || '未知歌手',
-    album: text(fields.album),
-    cover_url: cover.startsWith('https://') ? cover : '',
-    duration: Number.isFinite(fields.duration) && fields.duration > 0 ? fields.duration : 0,
     created_at: '',
     updated_at: '',
     click_count: 0,
     listen_count: 0,
     audio_kind: 'unknown',
+    previewOnly,
   }
 }
 

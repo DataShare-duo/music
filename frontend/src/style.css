@@ -377,13 +377,7 @@ main {
   color: #8d968f;
   border-radius: 6px;
 }
-.sources.browser-search button {
-  font-size: 13px;
-  color: #52675a;
-  padding: 9px 16px;
-}
-.sources button.selected,
-.sources.browser-search button[aria-pressed='true'] {
+.sources button.selected {
   background: #e9f1eb;
   color: #38674d;
 }

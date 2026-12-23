@@ -129,6 +129,8 @@ class FullAudioResolver:
                 f"{source_name}向当前服务仅返回短音频，暂时无法播放完整版",
                 retryable=retryable,
             )
+        if "recording_mismatch" in errors:
+            raise FullAudioUnavailable("各音源暂未提供这首歌的公开完整版", retryable=retryable)
         if retryable:
             raise FullAudioUnavailable(
                 "音乐平台暂时无法提供可播放的音频，请稍后重试", retryable=True

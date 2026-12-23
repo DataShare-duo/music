@@ -109,7 +109,12 @@ onUnmounted(() => player.detach())
       <span role="status">{{ player.message }}</span>
       <button v-if="player.needsGesture" @click="player.toggle">继续播放</button>
       <button
-        v-if="web && player.failed && player.current && player.hiddenIds.has(player.current.id)"
+        v-if="
+          web &&
+          player.failed &&
+          player.current &&
+          (player.current.id === 0 || player.hiddenIds.has(player.current.id))
+        "
         class="desktop-share-action"
         @click="emit('share')"
       >

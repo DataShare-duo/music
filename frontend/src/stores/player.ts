@@ -40,9 +40,9 @@ export const usePlayer = defineStore('player', () => {
   let recovering = false
   let countedSession: string | null = null
   let desktopEnabled = false
-  let keepUnavailableSelection = false
+  let publicWeb = false
   let continuation: AbortController | null = null
-  let pendingRestore: AbortController | null = null
+  let pendingSelection: AbortController | null = null
   let playErrorCode = ''
   let recommendations: Song[] = []
   let recommendationsExpire = 0
@@ -53,9 +53,9 @@ export const usePlayer = defineStore('player', () => {
     if (desktopEnabled) events.value = [{ at: Date.now(), text }, ...events.value].slice(0, 40)
   }
 
-  function enableDesktop(keepUnavailable = false) {
+  function enableDesktop(web = false) {
     desktopEnabled = true
-    keepUnavailableSelection = keepUnavailable
+    publicWeb = web
   }
 
   function rememberRecommendations(items: Song[]) {
@@ -184,11 +184,10 @@ export const usePlayer = defineStore('player', () => {
     hiddenRevisions.set(id, ++availabilityRevision.value)
     hiddenIds.value = new Set([...hiddenIds.value, id])
     const selected = current.value?.id === id
-    if (!selected || !keepUnavailableSelection)
-      queue.value = queue.value.filter((item) => item.id !== id)
+    if (!selected || !publicWeb) queue.value = queue.value.filter((item) => item.id !== id)
     if (selected) {
       audio?.pause()
-      if (!keepUnavailableSelection) current.value = null
+      if (!publicWeb) current.value = null
       session.value = null
     }
   }
@@ -200,7 +199,7 @@ export const usePlayer = defineStore('player', () => {
     deferClick = !!automatic,
   ) {
     if (automatic?.aborted) return
-    pendingRestore?.abort()
+    pendingSelection?.abort()
     if (!automatic) {
       cancelContinuation()
       resumeContinuation.value = false
@@ -224,31 +223,45 @@ export const usePlayer = defineStore('player', () => {
     message.value = '正在实时获取音乐链接…'
     try {
       let selected = song
-      if (song.id === 0) {
-        const lookup = new AbortController()
-        pendingRestore = lookup
-        try {
-          selected = await restoreSong(
-            song,
-            automatic ?? lookup.signal,
-            (progress) => {
-              if (token === generation && progress) message.value = progress
-            },
-            true,
-          )
-        } finally {
-          if (pendingRestore === lookup) pendingRestore = null
-        }
+      const selection = new AbortController()
+      pendingSelection = selection
+      const signal = automatic ?? selection.signal
+      if (!publicWeb && song.id === 0) {
+        selected = await restoreSong(
+          song,
+          signal,
+          (progress) => {
+            if (token === generation && progress) message.value = progress
+          },
+          true,
+        )
         if (token !== generation) return
         current.value = selected
       }
-      const path = (deferClick ? '/desktop' : '') + '/songs/' + selected.id + '/playbacks'
       const data = { client_request_id: requestId() }
-      const result = deferClick
-        ? await post<Playback>(path, { ...data, defer_click: true }, { signal: automatic })
-        : await post<Playback>(path, data)
+      let result: Playback
+      if (publicWeb && song.id === 0) {
+        result = await post<Playback>(
+          '/web/songs/search/playbacks',
+          {
+            ...data,
+            source: song.source,
+            source_track_id: song.source_track_id,
+            title: song.title,
+            artist: song.artist,
+            duration: song.duration,
+          },
+          { signal },
+        )
+      } else {
+        const path = (deferClick ? '/desktop' : '') + '/songs/' + selected.id + '/playbacks'
+        result = deferClick
+          ? await post<Playback>(path, { ...data, defer_click: true }, { signal: automatic })
+          : await post<Playback>(path, data)
+      }
       if (token !== generation || !audio) return
-      if (result.audio_kind === 'full') restoreVerified([selected], requestRevision)
+      if (result.audio_kind === 'full' && selected.id > 0)
+        restoreVerified([selected], requestRevision)
       session.value = result
       message.value = ''
       audio.src = result.stream_url
@@ -256,12 +269,20 @@ export const usePlayer = defineStore('player', () => {
     } catch (error) {
       if (token !== generation) return
       const apiError = error as Error & { code?: string; songId?: number }
-      if (apiError.code === 'full_audio_unavailable' && apiError.songId) hideSong(apiError.songId)
+      if (current.value?.id && apiError.code === 'full_audio_unavailable' && apiError.songId)
+        hideSong(apiError.songId)
       playErrorCode = apiError.code || ''
       event('播放请求未成功')
-      message.value = apiError.message
+      message.value =
+        song.id === 0 &&
+        song.previewOnly &&
+        ['full_audio_unavailable', 'recording_unavailable'].includes(playErrorCode)
+          ? '当前版本有收听限制，暂未找到可播放的完整版'
+          : apiError.message
       loading.value = false
       failed.value = true
+    } finally {
+      if (token === generation) pendingSelection = null
     }
   }
 
@@ -316,7 +337,8 @@ export const usePlayer = defineStore('player', () => {
     } catch (error) {
       if (token !== generation) return
       const apiError = error as Error & { code?: string; songId?: number }
-      if (apiError.code === 'full_audio_unavailable' && apiError.songId) hideSong(apiError.songId)
+      if (current.value?.id && apiError.code === 'full_audio_unavailable' && apiError.songId)
+        hideSong(apiError.songId)
       playErrorCode = apiError.code || ''
       event('音频恢复失败')
       message.value = apiError.message
@@ -461,7 +483,7 @@ export const usePlayer = defineStore('player', () => {
   }
   function detach() {
     cancelContinuation()
-    pendingRestore?.abort()
+    pendingSelection?.abort()
     generation++
     audio?.pause()
     for (const [name, callback] of listeners) audio?.removeEventListener(name, callback)

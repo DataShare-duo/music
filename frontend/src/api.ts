@@ -13,6 +13,7 @@ export interface Song {
   click_count: number
   listen_count: number
   audio_kind: 'preview' | 'full' | 'unknown'
+  previewOnly?: boolean
   play_source?: Source | null
   play_source_name?: string | null
 }

@@ -54,6 +54,26 @@ afterEach(() => {
 })
 
 describe('player state and playback lifecycle', () => {
+  it('starts browser selections in one request and preserves the original song and queue', async () => {
+    const first: Song = { ...song(1), source: 'kugou', id: 0, source_track_id: 'hash' }
+    const second: Song = { ...song(2), source: 'kuwo', id: 0, source_track_id: '123' }
+    vi.mocked(post).mockResolvedValue({ ...playback(), play_source: 'netease', audio_kind: 'full' })
+    player.enableDesktop(true)
+    await player.play(first, [first, second])
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith(
+      '/web/songs/search/playbacks',
+      expect.objectContaining({ source: 'kugou', source_track_id: 'hash', duration: 240 }),
+      { signal: expect.any(AbortSignal) },
+    )
+    expect(player.current?.source_track_id).toBe('hash')
+    expect(player.session?.play_source).toBe('netease')
+    await player.next(1)
+    expect(player.current?.source_track_id).toBe('123')
+    await player.next(-1)
+    expect(player.current?.source_track_id).toBe('hash')
+  })
+
   it('restores only selected device results and advances by provider track identity', async () => {
     const first: Song = { ...song(1), id: 0, source: 'kugou', source_track_id: 'aaa' }
     const second: Song = { ...song(2), id: 0, source: 'kuwo', source_track_id: 'bbb' }
@@ -62,7 +82,7 @@ describe('player state and playback lifecycle', () => {
       const selected = (raw as { source: string }).source === 'kugou' ? first : second
       return { status: 'available', song: { ...selected, id: selected === first ? 11 : 22 } }
     })
-    player.enableDesktop(true)
+    player.enableDesktop()
     await player.play(second, [first, second])
     expect(post).toHaveBeenNthCalledWith(
       1,

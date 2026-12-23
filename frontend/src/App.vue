@@ -59,7 +59,6 @@ const player = usePlayer(),
   source = ref<Source>('kuwo'),
   sources = ref<ProviderSource[]>([]),
   result = ref<SongList | null>(null),
-  localOnly = ref(false),
   loading = ref(false),
   error = ref(''),
   searchRetryMessage = ref(''),
@@ -85,23 +84,11 @@ if (props.desktop) {
   )
 }
 const browsing = computed(() => mode.value === 'home' || mode.value === 'search')
-const searchHint = computed(() => {
-  if (!props.desktop) return '选择音乐来源，找到你想听的版本'
-  if (!publicWeb) return '统一检索酷我、网易云和酷狗'
-  if (localOnly.value) {
-    return result.value?.search_sources?.some((item) => item.source === 'netease')
-      ? '本机直搜酷我、网易云和酷狗'
-      : '本机直搜酷我和酷狗'
-  }
-  return '本机直搜酷我和酷狗，云端补充网易云'
-})
+const searchHint = props.desktop ? '搜索酷我、网易云和酷狗' : '选择音乐来源，找到你想听的版本'
 const searchBackoff = computed(
-  () => mode.value === 'search' && !!searched.value && !localOnly.value && searchRetryMessage.value,
+  () => mode.value === 'search' && !!searched.value && searchRetryMessage.value,
 )
-const rowOffset = computed(() => {
-  const groupCount = localOnly.value && result.value?.search_sources?.length !== 3 ? 2 : 3
-  return (page.value - 1) * (publicWeb ? 4 * groupCount : 20)
-})
+const rowOffset = computed(() => (page.value - 1) * (publicWeb ? 12 : 20))
 const searchEmpty = computed(() => {
   const data = result.value
   if (mode.value !== 'search' || !data || data.refreshing || items.value.length) return
@@ -188,11 +175,7 @@ async function loadWebSearch(signal: AbortSignal) {
     })
     signal.throwIfAborted()
     directPage = local
-    result.value = { ...local, refreshing: !localOnly.value }
-  }
-  if (localOnly.value) {
-    if (directPage.collection_failed) error.value = '本机暂时无法连接音乐来源'
-    return directPage
+    result.value = { ...local, refreshing: true }
   }
   if (searchRetryAt > Date.now()) return directPage
   return supplementSearch(directPage, keyword, signal)
@@ -281,11 +264,6 @@ function home() {
 }
 function selectSource(value: Source) {
   source.value = value
-  changeSource()
-}
-function setLocalOnly(value: boolean) {
-  if (localOnly.value === value) return
-  localOnly.value = value
   changeSource()
 }
 function changeSource() {
@@ -430,6 +408,7 @@ onUnmounted(() => {
         <CloudAccount v-if="cloud && mode === 'mine'" :import-legacy="local" />
         <DesktopLibrary
           v-if="mode === 'mine' && (!cloud || personal.active)"
+          :web="publicWeb"
           @expand="playerOpen = true"
           @about="aboutOpen = true"
           @diagnostics="openAuxiliary('diagnostics')"
@@ -521,16 +500,6 @@ onUnmounted(() => {
             />
             <button type="submit" :disabled="!query.trim()">搜索</button>
           </form>
-          <div v-if="mode === 'search' && publicWeb" class="toolbar">
-            <div class="sources browser-search" role="group" aria-label="搜索范围">
-              <button type="button" :aria-pressed="!localOnly" @click="setLocalOnly(false)">
-                全部音源
-              </button>
-              <button type="button" :aria-pressed="localOnly" @click="setLocalOnly(true)">
-                仅本机
-              </button>
-            </div>
-          </div>
           <div v-if="mode === 'search' && !desktop" class="toolbar">
             <div class="sources" aria-label="搜索音乐来源">
               <button

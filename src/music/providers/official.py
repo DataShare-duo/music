@@ -442,6 +442,9 @@ class OfficialProvider:
                     timeout=self.timeout,
                 )
                 response.raise_for_status()
+                returned_id = re.search(r"^rid=([0-9]+)\s*$", response.text, re.MULTILINE)
+                if returned_id and returned_id[1] != track_id:
+                    raise AppError("recording_mismatch", "音源未返回所选歌曲")
                 match = re.search(r'https?[^\s$"<>]+', response.text)
                 url = match.group(0) if match else None
                 kind = "unknown"

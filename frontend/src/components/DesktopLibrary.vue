@@ -11,10 +11,12 @@ import {
 } from 'lucide-vue-next'
 import { sourceNames, time } from '../api'
 import { restoreSong, songKey } from '../desktop-songs'
+import { browserSong } from '../browser-search'
 import { type MarkKind, type SongEntry, usePersonal } from '../stores/personal'
 import { usePlayer } from '../stores/player'
 import Cover from './Cover.vue'
 
+const props = defineProps<{ web?: boolean }>()
 const emit = defineEmits<{ about: []; diagnostics: []; expand: [] }>()
 const player = usePlayer()
 const personal = usePersonal()
@@ -85,11 +87,10 @@ async function play(item: SongEntry) {
     if (player.current && songKey(player.current) === item.key && player.session && !player.failed)
       await player.toggle()
     else {
-      const song = await restoreSong(
-        item.song,
-        controller.signal,
-        (status) => (message.value = status),
-      )
+      const song =
+        props.web && item.song.duration > 0
+          ? browserSong(item.song)
+          : await restoreSong(item.song, controller.signal, (status) => (message.value = status))
       controller.signal.throwIfAborted()
       delete rowErrors[item.key]
       await player.play(song, [song])

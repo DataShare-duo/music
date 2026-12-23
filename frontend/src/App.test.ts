@@ -518,8 +518,9 @@ it('searches two sources directly without setup and only asks the server for Net
     )!
     navigation.click()
     await nextTick()
-    const [all, direct] = root.querySelectorAll<HTMLButtonElement>('.browser-search button')
-    expect(all.getAttribute('aria-pressed')).toBe('true')
+    expect(root.querySelector('[aria-label="搜索范围"]')).toBeNull()
+    expect(root.textContent).not.toContain('全部音源')
+    expect(root.textContent).not.toContain('仅本机')
     expect(root.textContent).not.toContain('扩展')
     const localTrack: Song = {
       ...track,
@@ -566,15 +567,7 @@ it('searches two sources directly without setup and only asks the server for Net
     })
     expect(root.querySelectorAll('.tr:not(.th)')).toHaveLength(3)
     expect(root.textContent).toContain('网易歌曲')
-    vi.mocked(api).mockClear()
-    direct.click()
-    await rendered()
-    expect(root.querySelectorAll('.tr:not(.th)')).toHaveLength(2)
     expect(root.textContent).toContain('另一首歌')
-    expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith('/search'))).toBe(false)
-    all.click()
-    await rendered()
-    expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith('/search'))).toBe(true)
   } finally {
     vi.unstubAllGlobals()
   }
