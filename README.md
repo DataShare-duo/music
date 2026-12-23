@@ -8,13 +8,13 @@
 
 ### 客户端下载
 
-Windows 和 Android 安装包见 [GitHub Release v0.4.0](https://github.com/DataShare-duo/music/releases/tag/v0.4.0)，鸿蒙原生端当前提供 v0.3.0 测试包
+Windows、Android 和鸿蒙安装包见 [GitHub Release v0.4.0](https://github.com/DataShare-duo/music/releases/tag/v0.4.0)
 
 | 平台 | 安装包 | 使用条件 |
 | ---- | ------ | -------- |
 | Windows 11 x64 | [Windows v0.4.0 EXE](https://github.com/DataShare-duo/music/releases/download/v0.4.0/Tingjian-Windows-x64-v0.4.0.exe) | 需要 WebView2 Runtime |
 | Android 8.0 及以上 | [Android v0.4.0 APK](https://github.com/DataShare-duo/music/releases/download/v0.4.0/Tingjian-Android-v0.4.0-test.apk) | 已签名测试包，也适用于支持 APK 的鸿蒙设备 |
-| 鸿蒙 5 / 6 | [鸿蒙 v0.3.0 HAP](https://github.com/DataShare-duo/music/releases/download/v0.3.0/Tingjian-HarmonyOS-v0.3.0-unsigned.hap) | 未签名，需在 DevEco Studio 完成调试签名后安装 |
+| 鸿蒙 5 / 6 | [鸿蒙 v0.4.0 HAP](https://github.com/DataShare-duo/music/releases/download/v0.4.0/Tingjian-HarmonyOS-v0.4.0-unsigned.hap) | 未签名测试包，需完成测试设备的调试签名后安装 |
 
 ### Windows 桌面版 v0.4.0
 

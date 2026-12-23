@@ -5,7 +5,7 @@ import { version } from '../../package.json'
 
 const props = defineProps<{ mobileOnly?: boolean }>()
 const tag = 'v' + version
-const harmonyTag = 'v0.3.0'
+const harmonyTag = 'v0.4.0'
 const release = 'https://github.com/DataShare-duo/music/releases/download'
 const clients = [
   {
@@ -32,11 +32,11 @@ const clients = [
     title: '鸿蒙端',
     icon: TabletSmartphone,
     system: 'HarmonyOS 5 / 6',
-    detail: '当前提供上一版测试包，需在 DevEco Studio 为测试设备签名后安装',
+    detail: '未签名测试包，需在 DevEco Studio 为测试设备签名后安装',
     tag: harmonyTag,
     file: `Tingjian-HarmonyOS-${harmonyTag}-unsigned.hap`,
     format: 'HAP',
-    size: '约 340 KiB',
+    size: '约 343 KiB',
   },
 ]
 const visibleClients = computed(() =>

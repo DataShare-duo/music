@@ -8,7 +8,7 @@ Web、Android、鸿蒙和 Windows 桌面版均可直接搜索和播放。四端�
 | --- | --- | --- |
 | Web | Node.js 22，使用仓库中的 npm 锁文件 | Google Cloud Compose 中的 Web 镜像 |
 | Android | JDK 17、Android SDK API 36、仓库中的 Gradle Wrapper | Android 8.0 及以上的签名测试 APK |
-| 鸿蒙 | DevEco Studio 6、HarmonyOS SDK API 20、华为测试签名 | 鸿蒙 5.0 及以上的设备测试 HAP |
+| 鸿蒙 | DevEco Studio 6 或 HarmonyOS 命令行工具，项目目标 API 20 | 鸿蒙 5.0 及以上的未签名测试 HAP |
 | Windows | Python 3.13、uv、Node.js 22、Windows x64 | `scripts/build-desktop.ps1` 生成的桌面 EXE |
 
 Windows 上请从纯 ASCII 路径构建 Android，例如将 `android` 复制到 `C:\work\tingjian-android`，并把 `ANDROID_HOME` 指向纯 ASCII 路径下的 SDK
@@ -20,7 +20,13 @@ cd android
 
 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。保管好本次使用的签名密钥，同包名的升级安装要求签名一致。两端默认连接 `music-share.bot.cd`，Android 调试构建可以通过 `-PmusicOrigin=https://域名` 切换 API
 
-在 DevEco Studio 打开 `harmony`，登录华为开发者账号，连接测试设备，并在 Signing Configs 里生成对应设备的调试签名和 Provision。执行 Build Hap(s) 或通过 IDE Run 安装。保管好签名配置、证书和密码，签名字段只能保存在本机
+使用 HarmonyOS 命令行工具，从 `harmony` 目录构建未签名测试 HAP
+
+```powershell
+hvigorw.bat --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon
+```
+
+产物位于 `harmony/entry/build/default/outputs/default/entry-default-unsigned.hap`。真机安装需要与测试设备匹配的调试签名和 Provision。在 DevEco Studio 打开 `harmony`，登录华为开发者账号，连接测试设备，在 Signing Configs 配置调试签名后通过 IDE Run 安装。保管好本机签名配置、证书和密码
 
 ## Google Cloud
 
