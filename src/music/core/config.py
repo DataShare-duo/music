@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     database_tls: bool = False
     database_ca_file: str | None = None
     mobile_public: bool = False
+    mcp_enabled: bool = False
+    mcp_public_origin: str = "https://music-share.bot.cd"
+    mcp_widget_path: Path = ROOT / "frontend/dist-mcp/player.html"
+    mcp_media_dir: Path | None = None
     android_cert_sha256: str = Field(
         default="", pattern=r"^(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$|^$"
     )

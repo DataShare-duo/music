@@ -1,0 +1,12 @@
+{
+  "name": "datashare-music",
+  "interface": { "displayName": "DataShare 听见音乐" },
+  "plugins": [
+    {
+      "name": "tingjian-music",
+      "source": { "source": "local", "path": "./plugins/tingjian-music" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Entertainment"
+    }
+  ]
+}

@@ -21,10 +21,16 @@ services:
   api:
     image: music-share-api:$MUSIC_IMAGE_TAG
     build:
-      context: ../..
+      context: ${MUSIC_BUILD_CONTEXT:-../..}
+      args:
+        MUSIC_MCP_BUILD: "true"
     restart: unless-stopped
     environment:
       MUSIC_MOBILE_PUBLIC: "true"
+      MUSIC_MCP_ENABLED: ${MUSIC_MCP_ENABLED:-true}
+      MUSIC_MCP_PUBLIC_ORIGIN: https://${MUSIC_DOMAIN}
+      MUSIC_MCP_MEDIA_DIR: /app/mcp-media
+      MUSIC_MCP_WIDGET_PATH: /app/mcp-media/player.html
       MUSIC_DATABASE_URL: mysql+asyncmy://music:$MUSIC_DB_PASSWORD@mysql:3306/music?charset=utf8mb4
       MUSIC_ANDROID_CERT_SHA256: $MUSIC_ANDROID_CERT_SHA256
       MUSIC_MAIL_CODE_SECRET: $MUSIC_MAIL_CODE_SECRET
@@ -40,6 +46,8 @@ services:
       MUSIC_VERIFICATION_QUEUE_SIZE: "50"
       MUSIC_PROVIDER_CONCURRENCY: "2"
       MUSIC_FULL_AUDIO_VERIFY_CONCURRENCY: "1"
+    volumes:
+      - ${MUSIC_MCP_MEDIA_HOST_DIR:-/var/lib/music-share/mcp-media}:/app/mcp-media:ro
     command:
       - /app/.venv/bin/uvicorn
       - music.app:app
@@ -73,7 +81,7 @@ services:
   caddy:
     image: music-share-web:${MUSIC_WEB_IMAGE_TAG:-${MUSIC_IMAGE_TAG}}
     build:
-      context: ../..
+      context: ${MUSIC_BUILD_CONTEXT:-../..}
       dockerfile: deploy/gcp/Web.Dockerfile
     restart: unless-stopped
     environment:

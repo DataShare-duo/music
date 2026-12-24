@@ -1,0 +1,114 @@
+import { App } from '@modelcontextprotocol/ext-apps'
+
+type Track = {
+  title: string
+  artist: string
+  source: string
+  source_track_id: string
+  source_name: string
+  web_url: string
+  playback: 'available' | 'unavailable'
+}
+
+const audio = document.querySelector<HTMLAudioElement>('#audio')!
+const list = document.querySelector<HTMLUListElement>('#tracks')!
+const status = document.querySelector<HTMLParagraphElement>('#status')!
+const app = new App({ name: 'tingjian-player', version: '1.0.0' })
+
+function text<K extends keyof HTMLElementTagNameMap>(tag: K, value: string) {
+  const element = document.createElement(tag)
+  element.textContent = value
+  return element
+}
+
+async function play(track: Track, web: URL) {
+  audio.hidden = false
+  const media = new URL(`/mcp-media/${track.source}/${track.source_track_id}`, web.origin)
+  if (audio.src !== media.href) audio.src = media.href
+  audio.setAttribute('aria-label', `播放 ${track.title}`)
+  status.textContent = track.title
+  try {
+    await audio.play()
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      status.textContent = '当前无法起播，可以在听见网页打开单曲'
+    }
+  }
+}
+
+function render(tracks: Track[], message: string) {
+  audio.pause()
+  if (audio.hasAttribute('src')) {
+    audio.removeAttribute('src')
+    audio.load()
+  }
+  audio.hidden = true
+  list.replaceChildren()
+  for (const track of tracks) {
+    let web: URL
+    try {
+      web = new URL(track.web_url)
+    } catch {
+      continue
+    }
+    if (!['https:', 'http:'].includes(web.protocol) || web.pathname !== '/listen') continue
+
+    const row = document.createElement('li')
+    const label = document.createElement('div')
+    label.className = 'track'
+    label.append(
+      text('strong', track.title),
+      text('small', `${track.artist} · ${track.source_name}`),
+    )
+    const actions = document.createElement('div')
+    actions.className = 'actions'
+    if (
+      track.playback === 'available' &&
+      /^[a-z]+$/.test(track.source) &&
+      /^[A-Za-z0-9_-]{1,100}$/.test(track.source_track_id)
+    ) {
+      const button = text('button', '播放')
+      button.type = 'button'
+      button.setAttribute('aria-label', `播放 ${track.title}`)
+      button.addEventListener('click', () => void play(track, web))
+      actions.append(button)
+    } else {
+      actions.append(text('small', '暂无试听'))
+    }
+    const link = text('a', '在听见打开')
+    link.href = web.href
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.addEventListener('click', (event) => {
+      if (!app.getHostCapabilities()?.openLinks) return
+      event.preventDefault()
+      void app.openLink({ url: web.href }).then(
+        (result) => {
+          if (result.isError) status.textContent = '可以复制该链接到浏览器打开'
+        },
+        () => {
+          status.textContent = '可以复制该链接到浏览器打开'
+        },
+      )
+    })
+    actions.append(link)
+    row.append(label, actions)
+    list.append(row)
+  }
+  status.textContent =
+    message || (list.children.length ? `${list.children.length} 首歌曲` : '暂无歌曲')
+}
+
+app.ontoolresult = ({ structuredContent }) => {
+  const result = structuredContent as { items?: Track[]; message?: string } | undefined
+  render(result?.items || [], result?.message || '')
+}
+app.ontoolcancelled = () => {
+  status.textContent = '已取消加载歌曲'
+}
+audio.addEventListener('error', () => {
+  if (audio.hasAttribute('src')) status.textContent = '当前无法起播，可以在听见网页打开单曲'
+})
+void app.connect().catch(() => {
+  status.textContent = '播放器暂不可用，可以使用听见网页链接'
+})

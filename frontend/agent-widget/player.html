@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>听见播放器</title>
+    <style>
+      :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 12px; }
+      main { padding: 16px; border: 1px solid #88a69380; border-radius: 14px; }
+      h1 { font-size: 1.15rem; margin: 0; }
+      audio { width: 100%; margin: 8px 0; }
+      p { margin: .45rem 0; }
+      ul { margin: 12px 0 0; padding: 0; list-style: none; }
+      li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+        gap: 8px 16px; border-top: 1px solid #88a69360; padding: 12px 0; }
+      li:last-child { padding-bottom: 0; }
+      .track { display: grid; gap: 3px; overflow-wrap: anywhere; }
+      .actions { display: flex; align-items: center; gap: 10px; }
+      button { font: inherit; color: white; background: #285c42; border: 0; cursor: pointer; padding: 5px 10px; border-radius: 7px; }
+      a { color: inherit; text-underline-offset: .2em; }
+      :focus-visible { outline: 2px solid #38815b; outline-offset: 3px; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>听见播放器</h1>
+      <p id="status" role="status" aria-live="polite">正在加载歌曲</p>
+      <audio id="audio" controls preload="none" crossorigin="anonymous" hidden></audio>
+      <ul id="tracks" aria-label="歌曲列表"></ul>
+    </main>
+    <!-- PLAYER_SCRIPT -->
+  </body>
+</html>

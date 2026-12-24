@@ -16,6 +16,7 @@ import {
   Check,
   Link2,
   Download,
+  Bot,
   UserRound,
 } from 'lucide-vue-next'
 import {
@@ -35,6 +36,7 @@ import { usePlayer } from './stores/player'
 import { logoutStorageKey, usePersonal } from './stores/personal'
 import Cover from './components/Cover.vue'
 import ClientDownloads from './components/ClientDownloads.vue'
+import AgentConnect from './components/AgentConnect.vue'
 import CloudAccount from './components/CloudAccount.vue'
 import PlayerBar from './components/PlayerBar.vue'
 import DesktopDiagnostics from './components/DesktopDiagnostics.vue'
@@ -47,13 +49,17 @@ const props = defineProps<{ desktop?: boolean; cloud?: boolean; local?: boolean 
 const publicWeb = props.cloud && !props.local
 const showDownloads = props.cloud
 const downloadsPath = '/downloads'
-const atDownloads = () => location.pathname.replace(/\/$/, '') === downloadsPath
+const agentPath = '/agent'
+type LinkPage = 'downloads' | 'agent'
+function linkedPage(): LinkPage | undefined {
+  const path = location.pathname.replace(/\/$/, '')
+  if (publicWeb && path === agentPath) return 'agent'
+  if (showDownloads && path === downloadsPath) return 'downloads'
+}
 const personal = usePersonal()
 if (props.cloud) personal.configureCloud(props.local)
 const player = usePlayer(),
-  mode = ref<'home' | 'search' | 'mine' | 'diagnostics' | 'downloads'>(
-    showDownloads && atDownloads() ? 'downloads' : 'home',
-  ),
+  mode = ref<'home' | 'search' | 'mine' | 'diagnostics' | LinkPage>(linkedPage() || 'home'),
   query = ref(''),
   searched = ref(''),
   source = ref<Source>('kuwo'),
@@ -128,8 +134,8 @@ function cancelLoad() {
   loading.value = false
 }
 
-function openAuxiliary(target: 'mine' | 'diagnostics' | 'downloads') {
-  if (target === 'downloads' && mode.value === 'downloads') return
+function openAuxiliary(target: 'mine' | 'diagnostics' | LinkPage) {
+  if (mode.value === target && (target === 'downloads' || target === 'agent')) return
   cancelLoad()
   playerOpen.value = false
   aboutOpen.value = false
@@ -138,23 +144,28 @@ function openAuxiliary(target: 'mine' | 'diagnostics' | 'downloads') {
   window.scrollTo({ top: 0 })
 }
 
-function openDownloads(event: MouseEvent) {
+function openLinkPage(event: MouseEvent, target: LinkPage) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
   event.preventDefault()
-  openAuxiliary('downloads')
+  openAuxiliary(target)
 }
 
-function syncDownloads() {
-  if (atDownloads()) openAuxiliary('downloads')
-  else if (mode.value === 'downloads') home()
+function syncLinkPage() {
+  const target = linkedPage()
+  if (target) openAuxiliary(target)
+  else if (mode.value === 'downloads' || mode.value === 'agent') home()
 }
 
 if (showDownloads) {
-  watch(mode, (next, previous) => {
+  watch(mode, (next) => {
     const fragment = props.local ? location.hash : ''
-    if (next === 'downloads' && !atDownloads())
-      history.pushState(null, '', downloadsPath + fragment)
-    else if (previous === 'downloads' && atDownloads()) history.pushState(null, '', '/' + fragment)
+    const current = linkedPage()
+    if (next === 'downloads' || next === 'agent') {
+      if (current !== next)
+        history.pushState(null, '', (next === 'agent' ? agentPath : downloadsPath) + fragment)
+    } else if (current) {
+      history.pushState(null, '', '/' + fragment)
+    }
   })
 }
 
@@ -313,7 +324,7 @@ const syncAccount = (event: StorageEvent) => {
   if (event.key === logoutStorageKey) personal.syncLogout(event.newValue === '1')
 }
 onMounted(() => {
-  if (showDownloads) window.addEventListener('popstate', syncDownloads)
+  if (showDownloads) window.addEventListener('popstate', syncLinkPage)
   window.addEventListener('focus', refreshWhenVisible)
   document.addEventListener('visibilitychange', refreshWhenVisible)
   window.addEventListener('online', refreshAccount)
@@ -328,7 +339,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   ++version
-  if (showDownloads) window.removeEventListener('popstate', syncDownloads)
+  if (showDownloads) window.removeEventListener('popstate', syncLinkPage)
   window.removeEventListener('focus', refreshWhenVisible)
   document.removeEventListener('visibilitychange', refreshWhenVisible)
   window.removeEventListener('online', refreshAccount)
@@ -357,9 +368,19 @@ onUnmounted(() => {
         :href="downloadsPath"
         :aria-current="mode === 'downloads' ? 'page' : undefined"
         title="客户端下载"
-        @click="openDownloads"
+        @click="openLinkPage($event, 'downloads')"
       >
         <Download :size="19" aria-hidden="true" />客户端下载
+      </a>
+      <a
+        v-if="publicWeb"
+        class="downloads-nav"
+        :class="{ active: mode === 'agent' }"
+        :href="agentPath"
+        :aria-current="mode === 'agent' ? 'page' : undefined"
+        @click="openLinkPage($event, 'agent')"
+      >
+        <Bot :size="19" aria-hidden="true" />Agent 接入
       </a>
       <div class="side-note">
         <Music2 :size="29" /><b>音乐，不止一种心情</b>
@@ -395,17 +416,28 @@ onUnmounted(() => {
             <Link2 :size="17" />打开分享
           </button>
           <a
+            v-if="publicWeb"
+            class="downloads-nav"
+            :class="{ active: mode === 'agent' }"
+            :href="agentPath"
+            :aria-current="mode === 'agent' ? 'page' : undefined"
+            @click="openLinkPage($event, 'agent')"
+          >
+            <Bot :size="17" aria-hidden="true" />Agent 接入
+          </a>
+          <a
             v-if="showDownloads"
             class="downloads-nav"
             :class="{ active: mode === 'downloads' }"
             :href="downloadsPath"
             :aria-current="mode === 'downloads' ? 'page' : undefined"
-            @click="openDownloads"
+            @click="openLinkPage($event, 'downloads')"
           >
             <Download :size="17" aria-hidden="true" />客户端下载
           </a>
         </nav>
         <ClientDownloads v-if="mode === 'downloads'" :mobile-only="local" />
+        <AgentConnect v-if="mode === 'agent'" />
         <CloudAccount v-if="cloud && mode === 'mine'" :import-legacy="local" />
         <DesktopLibrary
           v-if="mode === 'mine' && (!cloud || personal.active)"

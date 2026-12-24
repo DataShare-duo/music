@@ -12,6 +12,7 @@ from music.core.errors import AppError
 from music.core.limits import Capacity, Lease
 
 STREAM_PATH = re.compile(r"^/api/playbacks/([^/]+)/stream$")
+MCP_MEDIA_PATH = re.compile(r"^/mcp-media/[a-z]+/[A-Za-z0-9_-]{1,100}$")
 ACTION_PATH = re.compile(
     r"^/api/(?:(?:miniprogram|desktop|web|mobile/v1|account)/)?(songs/[^/]+/playbacks|playbacks/[^/]+/refresh|personal)$"
 )
@@ -99,6 +100,11 @@ class AccessMiddleware:
         # Never accept an IP supplied by an arbitrary X-Forwarded-For header here
         ip = (scope.get("client") or ("unknown", 0))[0]
         public_health = path == "/api/health" and method in ("GET", "HEAD")
+        public_audio = (
+            self.settings.mcp_enabled
+            and method in ("GET", "HEAD")
+            and MCP_MEDIA_PATH.fullmatch(path) is not None
+        )
         try:
             self.rates.admit((ip, "request"), self.settings.request_rate_per_minute)
             top_level_navigation = (
@@ -109,6 +115,7 @@ class AccessMiddleware:
             if (
                 not public_health
                 and not top_level_navigation
+                and not public_audio
                 and headers.get("sec-fetch-site") == "cross-site"
             ):
                 raise AppError("cross_site_request", "不接受跨站请求", 403)
@@ -116,8 +123,13 @@ class AccessMiddleware:
                 self.rates.admit((ip, "action"), self.settings.action_rate_per_minute)
             if method == "POST" and AUTH_PATH.fullmatch(path):
                 self.rates.admit((ip, "auth"), 8)
+            if path == "/mcp" and self.settings.mcp_enabled:
+                self.rates.admit((ip, "mcp"), 60)
             stream = STREAM_PATH.fullmatch(path) if method in ("GET", "HEAD") else None
-            lease = self.streams.acquire(ip, stream[1]) if stream else self.requests.acquire()
+            if stream or public_audio:
+                lease = self.streams.acquire(ip, stream[1] if stream else (ip, path))
+            else:
+                lease = self.requests.acquire()
         except AppError as exc:
             return await self.respond(
                 scope,
@@ -189,7 +201,7 @@ class AccessMiddleware:
                     return await original_receive()
 
                 receive = replay
-            if stream:
+            if stream or public_audio:
                 try:
                     async with asyncio.timeout(self.settings.stream_max_seconds):
                         await self.app(scope, receive, protected_send)

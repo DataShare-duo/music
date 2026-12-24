@@ -1,0 +1,46 @@
+# 听见音乐 Agent 接入
+
+打开官网的「Agent 接入」页面 `https://music-share.bot.cd/agent`，可复制 MCP 地址、查看或下载 Skill，并下载包含 MCP 配置的 ChatGPT 桌面插件 ZIP
+
+## 连接与试听
+
+- 添加远程 MCP 服务，选择 Streamable HTTP，地址填写 `https://music-share.bot.cd/mcp`，听见服务支持免注册访客访问
+- 解压 ZIP 后，从解压目录运行 `codex plugin marketplace add ./tingjian-music`，在桌面端的插件目录选择「DataShare 听见音乐」并安装。使用自定义 MCP 的 ChatGPT 工作区可在插件设置中登记远程地址，再从有权限的会话调用
+- 默认推荐 10 首，使用本次对话提供的场景、曲风或歌手。普通客户端会返回听见网站的单曲链接，支持 MCP Apps 的宿主可以显示点播卡片
+- 搜索「星条旗永不落」并打开播放器，可用 1909 年的馆藏公版录音核对点击起播、暂停和进度拖动
+
+## 构建与部署
+
+构建官方 MCP SDK 需要 Python 3.13 和项目锁文件，内嵌界面使用前端锁文件构建为独立 HTML
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build:mcp
+npm.cmd --prefix frontend run build -- --mode public
+uv sync --extra mcp --locked
+```
+
+本地运行 FastAPI 时，启用 `MUSIC_MCP_ENABLED=true`，并将 `MUSIC_MCP_PUBLIC_ORIGIN` 设置为访问 FastAPI 时使用的来源，例如 `http://127.0.0.1:8000`。GCP Compose 默认启用 MCP，关闭入口可将服务器 `.env` 的 `MUSIC_MCP_ENABLED` 设为 `false` 后重新创建 API 容器
+
+在归档源码部署中，可用 `MUSIC_BUILD_CONTEXT` 让 Compose 从已经核对的发布源码目录重新构建 API 和 Web 镜像
+
+GCP 将 `MUSIC_MCP_MEDIA_HOST_DIR` 只读挂载到 API，默认目录为 `/var/lib/music-share/mcp-media`。每次变更试听清单后重建 API 容器，使播放器重新加载清单
+
+发布 Web 镜像时，从新镜像提取 `/opt/tingjian/player.html` 到媒体目录的 `player.html`。在部署目录执行以下命令，其中 `$web_image` 是新构建的 Web 镜像，`$media_dir` 是媒体目录
+
+```sh
+docker run --rm --entrypoint cat "$web_image" /opt/tingjian/player.html > "$media_dir/player.html.new"
+install -m 0644 "$media_dir/player.html.new" "$media_dir/player.html"
+```
+
+## 试听清单
+
+在媒体目录放置 `manifest.json` 和经核验可公开播放的本地音频。清单是 JSON 数组，每条包含 `source`、`source_track_id`、`title`、`artist`、`duration`、`file`、`rights`、`credit` 和 `reference`，可加入 `album` 和 `tags`。将独立收录的试听文件设为 `source=library`，`duration` 使用秒，`reference` 记录核验依据
+
+1909 年公版示例的原录音由 Thomas Edison National Historical Park 保存，馆藏编号 EDIS-SRP-0194-20。数字文件和权利说明见 [馆藏录音页面](https://commons.wikimedia.org/wiki/File:Sousa%27s_band.stars_stripes_forever.EDIS-SRP-0194-20.ogg)
+
+## 验收
+
+- 用 MCP 客户端验证 `tools/list`、搜索、默认推荐 10 首、部分结果和限流
+- 验证有试听和暂无试听的曲目均打开听见网站的 `/listen` 单曲页
+- 用 ChatGPT 桌面端的测试会话验收点击起播、暂停、拖动和网页回退，并核对浏览器里下载的 Skill 与插件包内一致

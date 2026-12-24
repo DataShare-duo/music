@@ -8,6 +8,7 @@
 **/.cache
 **/data
 **/dist
+**/dist-mcp
 **/*.pyc
 .env
 .env.*

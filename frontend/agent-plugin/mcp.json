@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "tingjian-music": {
+      "type": "http",
+      "url": "https://music-share.bot.cd/mcp",
+      "auth": { "type": "none" }
+    }
+  }
+}

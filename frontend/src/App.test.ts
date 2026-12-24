@@ -467,6 +467,31 @@ it('opens the desktop download page with only the Android and HarmonyOS packages
   expect(packages.every((item) => item.target === '_blank')).toBe(true)
 })
 
+it('opens Agent setup from Web navigation and exposes the Skill and desktop plugin', async () => {
+  app.unmount()
+  app = createApp(App, { desktop: true, cloud: true }).use(createPinia())
+  app.mount(root)
+  await rendered()
+  root.querySelector<HTMLAnchorElement>('aside a[href="/agent"]')!.click()
+  await nextTick()
+
+  expect(location.pathname).toBe('/agent')
+  expect(document.activeElement?.textContent).toBe('Agent 接入')
+  expect(root.querySelector('#agent-title')?.textContent).toBe('Agent 接入')
+  expect(root.querySelector('.agent-endpoint code')?.textContent).toBe(
+    'https://music-share.bot.cd/mcp',
+  )
+  expect(root.querySelector('a[download="SKILL.md"]')?.getAttribute('href')).toBe(
+    '/skills/tingjian-music/SKILL.md',
+  )
+  expect(root.querySelector('a[href="/agents/tingjian-music.zip"]')?.hasAttribute('download')).toBe(
+    true,
+  )
+  history.back()
+  await vi.waitFor(() => expect(location.pathname).toBe('/'))
+  await vi.waitFor(() => expect(root.querySelector('.hero')).not.toBeNull())
+})
+
 it('waits for the server retry interval on Web search and then renders results', async () => {
   app.unmount()
   vi.useFakeTimers()

@@ -12,7 +12,7 @@
 		X-Content-Type-Options "nosniff"
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
 	}
-	@server path /api/* /song /.well-known/assetlinks.json
+	@server path /api/* /song /mcp /listen /mcp-media/* /.well-known/assetlinks.json
 	handle @server {
 		reverse_proxy api:80
 	}

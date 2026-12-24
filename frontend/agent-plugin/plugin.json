@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tingjian-music",
+  "version": "1.0.0",
+  "description": "在 Agent 中搜索、推荐和试听听见音乐",
+  "author": { "name": "DataShare" },
+  "homepage": "https://music-share.bot.cd/agent",
+  "repository": "https://github.com/DataShare-duo/music"
+}

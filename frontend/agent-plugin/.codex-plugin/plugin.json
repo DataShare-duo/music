@@ -1,0 +1,15 @@
+{
+  "name": "tingjian-music",
+  "version": "1.0.0",
+  "description": "在 Agent 中搜索、推荐和试听听见音乐",
+  "author": { "name": "DataShare" },
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json",
+  "interface": {
+    "displayName": "听见音乐",
+    "shortDescription": "搜索、推荐和试听歌曲",
+    "developerName": "DataShare",
+    "websiteURL": "https://music-share.bot.cd/agent",
+    "defaultPrompt": ["推荐 10 首适合工作时听的歌", "搜索星条旗永不落，打开听见播放器"]
+  }
+}

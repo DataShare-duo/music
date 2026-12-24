@@ -19,7 +19,10 @@ COPY alembic.ini ./
 COPY migrations/ ./migrations/
 COPY src/ ./src/
 ENV UV_PROJECT_ENVIRONMENT=/app/.venv
-RUN uv sync --locked --no-dev --no-cache \
+ARG MUSIC_MCP_BUILD=false
+RUN set -- --locked --no-dev --no-cache \
+    && if [ "$MUSIC_MCP_BUILD" = true ]; then set -- "$@" --extra mcp; fi \
+    && uv sync "$@" \
     && /app/.venv/bin/python -c "import asyncmy; print('asyncmy runtime dependency ready')"
 
 RUN useradd --create-home --uid 10001 app \

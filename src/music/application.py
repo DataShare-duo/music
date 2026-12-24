@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from alembic import command
 from alembic.config import Config
@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from starlette.exceptions import HTTPException
+from starlette.routing import Route
 
 from music import __author__
 from music.api.desktop import browser_playback
@@ -76,6 +77,7 @@ def create_app(
         probe or AudioProbe(audio_proxy, settings.full_audio_verify_concurrency),
         sources=sources,
     )
+    mcp_transport = None
 
     @asynccontextmanager
     async def lifespan(app):
@@ -89,7 +91,12 @@ def create_app(
                     await session.execute(select(MobileSession.id).limit(0))
                     await session.execute(select(MobileRegistration.email).limit(0))
             await service.start()
-            yield
+            async with AsyncExitStack() as resources:
+                if mcp_transport is not None:
+                    await resources.enter_async_context(
+                        mcp_transport.router.lifespan_context(mcp_transport)
+                    )
+                yield
         finally:
             await service.close()
             await db.engine.dispose()
@@ -169,5 +176,17 @@ def create_app(
     else:
         app.include_router(router)
         app.include_router(native_router)
+
+    if settings.mcp_enabled:
+        from music.agent.catalog import AgentCatalog
+        from music.agent.server import agent_transport
+        from music.agent.web import listen_router
+
+        catalog = AgentCatalog(service, settings.mcp_public_origin, settings.mcp_media_dir)
+        mcp_transport = agent_transport(catalog, settings.mcp_widget_path)
+        app.include_router(listen_router(catalog))
+        app.router.routes.append(
+            Route("/mcp", mcp_transport, methods=["GET", "POST", "DELETE"], include_in_schema=False)
+        )
 
     return app

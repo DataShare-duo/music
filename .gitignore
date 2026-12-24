@@ -6,6 +6,7 @@ __pycache__/
 .ruff_cache/
 frontend/node_modules/
 frontend/dist/
+frontend/dist-mcp/
 frontend/test-results/
 data/
 .env
