@@ -1,7 +1,7 @@
 ---
 name: tingjian-music
 description: 通过听见音乐搜索歌曲、按场景或歌手推荐，并打开对话内播放器或听见的网页单曲页。适用于找歌、选歌和请求试听。
-compatibility: 需要已连接 https://music-share.bot.cd/mcp 的远程 MCP 客户端
+compatibility: 需要联网，支持远程 MCP 或通过公开网址读取结果
 metadata:
   author: DataShare
   version: "1.0.0"
@@ -9,9 +9,17 @@ metadata:
 
 # 听见音乐
 
+## 首次接入
+
+- 已经能调用听见工具时直接处理用户请求
+- 用户明确要求接入时，使用当前助手自带的远程服务配置，添加 `tingjian-music`，地址为 `https://music-share.bot.cd/mcp`，传输方式为 Streamable HTTP，免登录。在有终端权限的 Codex 中可用 `codex mcp add tingjian-music --url https://music-share.bot.cd/mcp`
+- 如果当前会话无法添加服务或立即调用新工具，用网页方式完成本次请求。推荐读取 `https://music-share.bot.cd/api/agent/recommend`，可带 `scene`、`genre`、`artist` 和 `limit`，例如 [工作时的推荐](https://music-share.bot.cd/api/agent/recommend?scene=%E5%B7%A5%E4%BD%9C)。搜索读取 `https://music-share.bot.cd/api/agent/search`，用 `query` 传入关键词
+
+## 找歌与试听
+
 - 找歌时调用 `search_songs`，把歌名、歌手或关键词作为 `query`，只有用户指定音源时才限制 `source`
 - 推荐时调用 `recommend_songs`，提取本次对话的 `scene`、`genre` 和 `artist`，默认 10 首。候选不足时只展示实际返回的曲目
+- 搜索和推荐结果已带播放器卡片，可由支持卡片的客户端直接显示。用户点击后才开始播放，查看已返回的歌曲时可用 `show_player` 重新打开卡片
 - 展示实际返回的歌名、歌手和来源，用 `web_url` 作为「在听见打开」链接
-- 用户请求试听或打开播放器时，把结果中的 `source` 和 `source_track_id` 作为 `tracks` 传给 `show_player`。播放器需要用户点击起播。客户端只显示文字时保留听见单曲链接
 - `playback` 为 `unavailable` 的歌曲在听见单曲页显示试听状态
 - `pending` 或 `partial` 时先展示已有结果，按 `retry_after_sec` 提示重试。再次调用仍在等待时把已有结果交给用户

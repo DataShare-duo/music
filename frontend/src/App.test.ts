@@ -467,7 +467,7 @@ it('opens the desktop download page with only the Android and HarmonyOS packages
   expect(packages.every((item) => item.target === '_blank')).toBe(true)
 })
 
-it('opens Agent setup from Web navigation and exposes the Skill and desktop plugin', async () => {
+it('opens Agent setup with one copyable instruction and collapsed setup downloads', async () => {
   app.unmount()
   app = createApp(App, { desktop: true, cloud: true }).use(createPinia())
   app.mount(root)
@@ -478,11 +478,14 @@ it('opens Agent setup from Web navigation and exposes the Skill and desktop plug
   expect(location.pathname).toBe('/agent')
   expect(document.activeElement?.textContent).toBe('Agent 接入')
   expect(root.querySelector('#agent-title')?.textContent).toBe('Agent 接入')
-  expect(root.querySelector('.agent-endpoint code')?.textContent).toBe(
-    'https://music-share.bot.cd/mcp',
+  expect(root.querySelector('#agent-title')?.previousElementSibling?.tagName).toBe('svg')
+  expect(root.textContent).not.toContain('连接 MCP')
+  expect(root.querySelector<HTMLTextAreaElement>('#agent-instruction')?.value).toBe(
+    '按 https://music-share.bot.cd/SKILL.md 帮我接入听见音乐，推荐 10 首适合工作时听的歌并打开播放器。',
   )
+  expect(root.querySelector<HTMLDetailsElement>('.agent-downloads')?.open).toBe(false)
   expect(root.querySelector('a[download="SKILL.md"]')?.getAttribute('href')).toBe(
-    '/skills/tingjian-music/SKILL.md',
+    '/SKILL.md',
   )
   expect(root.querySelector('a[href="/agents/tingjian-music.zip"]')?.hasAttribute('download')).toBe(
     true,

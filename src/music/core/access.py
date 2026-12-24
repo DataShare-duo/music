@@ -13,6 +13,7 @@ from music.core.limits import Capacity, Lease
 
 STREAM_PATH = re.compile(r"^/api/playbacks/([^/]+)/stream$")
 MCP_MEDIA_PATH = re.compile(r"^/mcp-media/[a-z]+/[A-Za-z0-9_-]{1,100}$")
+AGENT_QUERY_PATHS = {"/mcp", "/api/agent/search", "/api/agent/recommend"}
 ACTION_PATH = re.compile(
     r"^/api/(?:(?:miniprogram|desktop|web|mobile/v1|account)/)?(songs/[^/]+/playbacks|playbacks/[^/]+/refresh|personal)$"
 )
@@ -123,7 +124,7 @@ class AccessMiddleware:
                 self.rates.admit((ip, "action"), self.settings.action_rate_per_minute)
             if method == "POST" and AUTH_PATH.fullmatch(path):
                 self.rates.admit((ip, "auth"), 8)
-            if path == "/mcp" and self.settings.mcp_enabled:
+            if self.settings.mcp_enabled and path in AGENT_QUERY_PATHS:
                 self.rates.admit((ip, "mcp"), 60)
             stream = STREAM_PATH.fullmatch(path) if method in ("GET", "HEAD") else None
             if stream or public_audio:

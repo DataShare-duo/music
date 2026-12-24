@@ -180,11 +180,11 @@ def create_app(
     if settings.mcp_enabled:
         from music.agent.catalog import AgentCatalog
         from music.agent.server import agent_transport
-        from music.agent.web import listen_router
+        from music.agent.web import agent_router
 
         catalog = AgentCatalog(service, settings.mcp_public_origin, settings.mcp_media_dir)
         mcp_transport = agent_transport(catalog, settings.mcp_widget_path)
-        app.include_router(listen_router(catalog))
+        app.include_router(agent_router(catalog))
         app.router.routes.append(
             Route("/mcp", mcp_transport, methods=["GET", "POST", "DELETE"], include_in_schema=False)
         )

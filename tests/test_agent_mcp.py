@@ -138,6 +138,8 @@ async def verify_remote_tools(client):
     ]
     assert entries[1]["inputSchema"]["properties"]["limit"]["default"] == 10
     player_uri = entries[2]["_meta"]["ui"]["resourceUri"]
+    assert all(entry["_meta"]["ui"]["resourceUri"] == player_uri for entry in entries)
+    assert all(entry["_meta"]["openai/outputTemplate"] == player_uri for entry in entries)
     resource = (await rpc(client, "resources/read", {"uri": player_uri}))["contents"][0]
     assert resource["mimeType"] == "text/html;profile=mcp-app"
     assert resource["_meta"]["ui"]["csp"]["resourceDomains"] == [ORIGIN]
@@ -145,10 +147,20 @@ async def verify_remote_tools(client):
 
     suggestions = await tool(client, "recommend_songs")
     assert len(suggestions["items"]) == 10
+    browser_suggestions = await client.get("/api/agent/recommend")
+    assert browser_suggestions.status_code == 200
+    browser_items = browser_suggestions.json()["items"]
+    assert len(browser_items) == 10
+    assert all(item["web_url"].startswith(ORIGIN + "/listen?") for item in browser_items)
     searched = await tool(client, "search_songs", query="测试", source="netease", page=2)
     assert searched["page"] == 2 and searched["has_more"]
     assert len(searched["items"]) == 20
     sample = (await tool(client, "search_songs", query="试听", source="library"))["items"][0]
+    browser_search = await client.get(
+        "/api/agent/search", params={"query": "试听", "source": "library"}
+    )
+    assert browser_search.json()["items"] == [sample]
+    assert (await client.get("/api/agent/search", params={"query": "  "})).status_code == 422
     unavailable = searched["items"][0]
     keys = [
         {"source": row["source"], "source_track_id": row["source_track_id"]}

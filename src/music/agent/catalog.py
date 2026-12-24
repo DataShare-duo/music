@@ -17,8 +17,10 @@ from music.schemas.api import SongList, SongView
 from music.service import MusicService
 
 Source = AppSource | Literal["library"]
+SearchSource = Source | Literal["all"]
 TrackID = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
-Keyword = Annotated[str, Field(min_length=1, max_length=100)]
+Keyword = Annotated[str, Field(min_length=1, max_length=100, pattern=r"\S")]
+Preference = Annotated[str, Field(max_length=100)]
 Page = Annotated[int, Field(ge=1, le=100)]
 Limit = Annotated[int, Field(ge=1, le=20)]
 SEARCH_WAIT = 3

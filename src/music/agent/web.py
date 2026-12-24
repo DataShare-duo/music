@@ -3,7 +3,18 @@ from html import escape
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, HTMLResponse
 
-from music.agent.catalog import AgentCatalog, Source, TrackID, TrackKey
+from music.agent.catalog import (
+    AgentCatalog,
+    AgentResults,
+    Keyword,
+    Limit,
+    Page,
+    Preference,
+    SearchSource,
+    Source,
+    TrackID,
+    TrackKey,
+)
 from music.core.errors import AppError
 
 LISTEN_STYLE = """
@@ -18,8 +29,18 @@ LISTEN_STYLE = """
 """
 
 
-def listen_router(catalog: AgentCatalog) -> APIRouter:
+def agent_router(catalog: AgentCatalog) -> APIRouter:
     router = APIRouter(include_in_schema=False)
+
+    @router.get("/api/agent/search", response_model=AgentResults)
+    async def search(query: Keyword, source: SearchSource = "all", page: Page = 1):
+        return await catalog.search(query, source, page)
+
+    @router.get("/api/agent/recommend", response_model=AgentResults)
+    async def recommend(
+        scene: Preference = "", genre: Preference = "", artist: Preference = "", limit: Limit = 10
+    ):
+        return await catalog.recommend(scene, genre, artist, limit)
 
     @router.get("/listen", response_class=HTMLResponse)
     async def listen(s: Source, t: TrackID):

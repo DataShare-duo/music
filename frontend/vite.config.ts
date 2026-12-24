@@ -29,6 +29,7 @@ const agentDownloads: Plugin = {
       ]),
     )
     this.emitFile({ type: 'asset', fileName: skill, source: files[skill]! })
+    this.emitFile({ type: 'asset', fileName: 'SKILL.md', source: files[skill]! })
     const plugin: Zippable = {}
     for (const path of paths) {
       plugin['tingjian-music/plugins/tingjian-music/' + path] = [
