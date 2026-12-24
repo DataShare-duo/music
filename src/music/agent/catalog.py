@@ -32,6 +32,7 @@ Keyword = Annotated[str, Field(min_length=1, max_length=100, pattern=r"\S")]
 Preference = Annotated[str, Field(max_length=100)]
 Page = Annotated[int, Field(ge=1, le=100)]
 Limit = Annotated[int, Field(ge=1, le=20)]
+ExtraKeywords = Annotated[list[Keyword], Field(min_length=1, max_length=6)]
 SEARCH_WAIT = 3
 AUDIO_TYPES = {
     ".mp3": ("audio/mpeg", [MP3]),
@@ -88,6 +89,17 @@ class AgentResults(BaseModel):
     has_more: bool = False
     retry_after_sec: int = 0
     message: str = ""
+
+
+class RecommendationFilters(BaseModel):
+    scene: Preference = ""
+    genre: Preference = ""
+    artist: Preference = ""
+    limit: Limit = 10
+
+
+class AgentRecommendation(AgentResults):
+    follow_up: RecommendationFilters | None = None
 
 
 def read_media(root: Path | None) -> dict[tuple[str, str], LocalAudio]:
@@ -255,22 +267,34 @@ class AgentCatalog:
             message=snapshot.message or "",
         )
 
-    def recommend(self, scene: str, genre: str, artist: str, limit: int) -> AgentResults:
-        artist, genre = clean(artist).casefold(), clean(genre)
-        mood = scene_keyword(clean(scene))
+    def recommend(
+        self, filters: RecommendationFilters, extra_keywords: ExtraKeywords | None = None
+    ) -> AgentRecommendation:
+        artist, genre = clean(filters.artist).casefold(), clean(filters.genre)
+        mood = scene_keyword(clean(filters.scene))
         matches = self.matching_media(genre or mood)
-        if artist:
-            matches = [entry for entry in matches if artist in entry.artist.casefold()]
         if genre and mood:
             mood_keys = {entry.key for entry in self.matching_media(mood)}
             matches.sort(key=lambda entry: entry.key in mood_keys, reverse=True)
-        items = [song for song in self.collect(matches) if song.playback == "available"][:limit]
+        if extra_keywords:
+            for term in dict.fromkeys(clean(keyword).casefold() for keyword in extra_keywords):
+                matches.extend(self.matching_media(term))
+        if artist:
+            matches = [entry for entry in matches if artist in entry.artist.casefold()]
+        items = [song for song in self.collect(matches) if song.playback == "available"][
+            : filters.limit
+        ]
+        if len(items) < filters.limit and extra_keywords is None:
+            return AgentRecommendation(
+                items=items,
+                status="partial",
+                follow_up=filters,
+                message=f"首轮找到 {len(items)} 首可播放的歌曲，请提供相关关键词补选一次",
+            )
         if not items:
-            return AgentResults(status="empty", message="暂无符合条件且可播放的歌曲")
-        return AgentResults(
-            items=items,
-            message=f"找到 {len(items)} 首符合条件且可播放的歌曲" if len(items) < limit else "",
-        )
+            return AgentRecommendation(status="empty", message="暂无符合条件且可播放的歌曲")
+        message = f"找到 {len(items)} 首可播放的歌曲" if len(items) < filters.limit else ""
+        return AgentRecommendation(items=items, message=message)
 
     async def lookup(self, tracks: list[TrackKey]) -> list[AgentSong]:
         keys = list(dict.fromkeys(track.key for track in tracks))

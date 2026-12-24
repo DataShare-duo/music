@@ -39,7 +39,7 @@ class MetadataProviders:
 
 
 @asynccontextmanager
-async def system(tmp_path):
+async def system(tmp_path, extra_media=()):
     media = tmp_path / "media"
     media.mkdir()
     # Silent PCM exercises the audio parser and Range response.
@@ -69,6 +69,7 @@ async def system(tmp_path):
                     "title": "损坏的文件",
                     "file": "broken.wav",
                 },
+                *(sample | entry for entry in extra_media),
             ]
         ),
         encoding="utf-8",
@@ -143,7 +144,7 @@ async def verify_remote_tools(client):
         },
     )
     assert handshake["serverInfo"]["name"] == "tingjian-music"
-    assert "直接调用一次 recommend_songs" in handshake["instructions"]
+    assert "再调用一次 recommend_songs" in handshake["instructions"]
     entries = (await rpc(client, "tools/list"))["tools"]
     assert [entry["name"] for entry in entries] == [
         "search_songs",
@@ -151,7 +152,7 @@ async def verify_remote_tools(client):
         "show_player",
     ]
     assert "推荐歌曲请用 recommend_songs" in entries[0]["description"]
-    assert "候选不足或为零时按实际数量" in entries[1]["description"]
+    assert "再调用一次获得去重合并后的播放器" in entries[1]["description"]
     assert entries[1]["inputSchema"]["properties"]["limit"]["default"] == 10
     player_uri = entries[2]["_meta"]["ui"]["resourceUri"]
     assert all(entry["_meta"]["ui"]["resourceUri"] == player_uri for entry in entries)
@@ -167,16 +168,22 @@ async def verify_remote_tools(client):
     assert "听见播放器" in resource["text"]
 
     suggestions = await tool(client, "recommend_songs")
-    assert suggestions["status"] == "ready"
+    assert suggestions["status"] == "partial"
     assert [row["source_track_id"] for row in suggestions["items"]] == ["demo"]
     assert suggestions["retry_after_sec"] == 0
+    assert suggestions["follow_up"] == {"scene": "", "genre": "", "artist": "", "limit": 10}
     browser_suggestions = await client.get("/api/agent/recommend")
     assert browser_suggestions.status_code == 200
     assert browser_suggestions.json() == suggestions
     work = await tool(client, "recommend_songs", scene="工作", artist="测试歌手")
     assert work["items"] == suggestions["items"]
     unmatched = await tool(client, "recommend_songs", genre="不存在的曲风")
+    assert unmatched["status"] == "partial" and unmatched["items"] == []
+    unmatched = await tool(
+        client, "recommend_songs", **unmatched["follow_up"], extra_keywords=["不存在的关键词"]
+    )
     assert unmatched["status"] == "empty" and unmatched["items"] == []
+    assert unmatched["follow_up"] is None
     searched = await tool(client, "search_songs", query="测试", source="netease", page=2)
     assert searched["page"] == 2 and searched["has_more"]
     assert len(searched["items"]) == 20
@@ -227,6 +234,38 @@ async def verify_remote_tools(client):
     assert media.headers["content-type"] == "audio/wav"
     assert (await client.get("/mcp-media/library/broken")).status_code == 404
     assert (await client.get("/mcp-media/netease/home-1")).status_code == 404
+
+
+async def test_recommendation_supplements_once_and_preserves_verified_matches(tmp_path):
+    extra_media = [
+        {"source_track_id": "piano", "title": "钢琴曲", "tags": ["钢琴", "纯音乐"]},
+        {"source_track_id": "ambient", "title": "氛围曲", "tags": ["纯音乐"]},
+        {"source_track_id": "strings", "title": "弦乐曲", "tags": ["纯音乐"]},
+        {"source_track_id": "other", "artist": "其他歌手", "tags": ["钢琴"]},
+    ]
+    async with system(tmp_path, extra_media) as (client, _, _):
+        first = await tool(client, "recommend_songs", scene="工作", artist="测试歌手", limit=3)
+        assert [item["source_track_id"] for item in first["items"]] == ["demo"]
+        params = first["follow_up"]
+        assert params == {"scene": "工作", "genre": "", "artist": "测试歌手", "limit": 3}
+
+        keywords = ["轻音乐", "钢琴", "纯音乐", "钢琴"]
+        final = await tool(client, "recommend_songs", **params, extra_keywords=keywords)
+        assert final["follow_up"] is None and final["status"] == "ready"
+        assert [item["source_track_id"] for item in final["items"]] == ["demo", "piano", "ambient"]
+        assert all(item["playback"] == "available" for item in final["items"])
+        http_params = [*params.items(), *(("extra_keywords", word) for word in keywords)]
+        response = await client.get("/api/agent/recommend", params=http_params)
+        assert response.json() == final
+
+        short = await tool(client, "recommend_songs", **params, extra_keywords=["轻音乐"])
+        assert short["items"] == first["items"] and short["follow_up"] is None
+        enough = await tool(client, "recommend_songs", **(params | {"limit": 1}))
+        assert enough["items"] == first["items"] and enough["follow_up"] is None
+        invalid = await client.get(
+            "/api/agent/recommend", params=[("extra_keywords", "钢琴")] * 7
+        )
+        assert invalid.status_code == 422
 
 
 async def test_search_time_budget_returns_partial_and_mcp_limits_abuse(tmp_path, monkeypatch):

@@ -1,16 +1,20 @@
 from html import escape
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse, HTMLResponse
 
 from music.agent.catalog import (
     AgentCatalog,
+    AgentRecommendation,
     AgentResults,
     AgentSong,
+    ExtraKeywords,
     Keyword,
     Limit,
     Page,
     Preference,
+    RecommendationFilters,
     SearchSource,
     Source,
     TrackID,
@@ -37,11 +41,16 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
     async def search(query: Keyword, source: SearchSource = "all", page: Page = 1):
         return await catalog.search(query, source, page)
 
-    @router.get("/api/agent/recommend", response_model=AgentResults)
+    @router.get("/api/agent/recommend", response_model=AgentRecommendation)
     async def recommend(
-        scene: Preference = "", genre: Preference = "", artist: Preference = "", limit: Limit = 10
+        scene: Preference = "",
+        genre: Preference = "",
+        artist: Preference = "",
+        limit: Limit = 10,
+        extra_keywords: Annotated[ExtraKeywords | None, Query()] = None,
     ):
-        return catalog.recommend(scene, genre, artist, limit)
+        filters = RecommendationFilters(scene=scene, genre=genre, artist=artist, limit=limit)
+        return catalog.recommend(filters, extra_keywords)
 
     @router.get("/api/agent/track", response_model=AgentSong)
     async def track(s: Source, t: TrackID):

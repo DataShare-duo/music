@@ -9,11 +9,14 @@ from pydantic import Field
 
 from music.agent.catalog import (
     AgentCatalog,
+    AgentRecommendation,
     AgentResults,
+    ExtraKeywords,
     Keyword,
     Limit,
     Page,
     Preference,
+    RecommendationFilters,
     SearchSource,
     TrackKey,
 )
@@ -35,6 +38,11 @@ def result(data: AgentResults) -> types.CallToolResult:
     ]
     if data.message:
         lines.append(data.message)
+    if isinstance(data, AgentRecommendation) and data.follow_up is not None:
+        lines.append(
+            "用 follow_up 中的原始条件，再提供 1 至 6 个相关 extra_keywords，"
+            "调用一次 recommend_songs 获取合并后的曲目和播放器。"
+        )
     if not lines:
         lines.append("暂无符合条件的歌曲")
     return types.CallToolResult(
@@ -49,9 +57,10 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         "tingjian-music",
         title="听见音乐",
         instructions=(
-            "推荐、挑歌和按场景选曲直接调用一次 recommend_songs，"
-            "例如工作时听的音乐用 scene=工作。查找具体歌曲或歌手才调用 search_songs。"
-            "工具结果已附播放器卡片，交付实际返回的曲目和数量后结束。"
+            "推荐、挑歌和按场景选曲先调用 recommend_songs，例如工作场景用 scene=工作。"
+            "收到 follow_up 时，用其中的原始条件和自行拟定的 1 至 6 个相关 extra_keywords "
+            "再调用一次 recommend_songs，直接交付合并结果中的播放器卡片和实际数量。"
+            "follow_up 为空时直接交付并结束。查找具体歌曲或歌手才调用 search_songs。"
             "播放和打开网页由用户点击，纯文本客户端可展示听见链接。"
         ),
         website_url=catalog.origin,
@@ -76,9 +85,9 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
     @server.tool(
         title="推荐歌曲",
         description=(
-            "用户让听见推荐、挑歌或找适合某场景听的音乐时直接调用本工具一次。"
-            "例如工作时听的歌曲传 scene=工作。默认最多返回 10 首已核验可播放的歌曲，并附播放器卡片。"
-            "候选不足或为零时按实际数量交付，收到结果后结束。"
+            "按场景、曲风或歌手推荐已核验可播放的歌曲，默认最多 10 首。"
+            "首轮只传原始条件，例如 scene=工作。结果有 follow_up 时，沿用其中的参数并提供 "
+            "extra_keywords，再调用一次获得去重合并后的播放器。最终结果按实际数量交付。"
         ),
         annotations=READ_ONLY,
         meta=PLAYER_META,
@@ -88,8 +97,13 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         genre: Preference = "",
         artist: Preference = "",
         limit: Limit = 10,
+        extra_keywords: Annotated[
+            ExtraKeywords | None,
+            Field(description="补选时使用的 1 至 6 个相关关键词，沿用 follow_up 中的原始条件"),
+        ] = None,
     ) -> types.CallToolResult:
-        return result(catalog.recommend(scene, genre, artist, limit))
+        filters = RecommendationFilters(scene=scene, genre=genre, artist=artist, limit=limit)
+        return result(catalog.recommend(filters, extra_keywords))
 
     @server.tool(
         title="打开听见播放器",

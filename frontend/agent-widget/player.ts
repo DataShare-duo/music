@@ -106,7 +106,12 @@ function render(tracks: Track[], message: string) {
 }
 
 app.ontoolresult = ({ structuredContent }) => {
-  const result = structuredContent as { items?: Track[]; message?: string } | undefined
+  const result = structuredContent as
+    { items?: Track[]; message?: string; follow_up?: object | null } | undefined
+  if (result?.follow_up) {
+    render([], '正在补充推荐歌曲…')
+    return
+  }
   render(result?.items || [], result?.message || '')
 }
 app.ontoolcancelled = () => {

@@ -6,8 +6,8 @@
 
 - 添加远程 MCP 服务，选择 Streamable HTTP，地址填写 `https://music-share.bot.cd/mcp`，听见服务支持免注册访客访问
 - 从 `https://music-share.bot.cd/agents/tingjian-music.zip` 下载并解压插件包，从解压目录运行 `codex plugin marketplace add ./tingjian-music`，在桌面端的插件目录选择「DataShare 听见音乐」并安装。使用自定义 MCP 的 ChatGPT 工作区可在插件设置中登记远程地址，再从有权限的会话调用
-- 默认推荐 10 首，使用本次对话提供的场景、曲风或歌手，从核验通过的本地公开音频中选曲。符合条件的歌曲不足时返回实际数量
-- 用户请听见挑歌或按场景选曲时，Agent 调用一次 `recommend_songs` 并交付实际结果。查找具体歌曲或歌手时使用 `search_songs`
+- 默认推荐最多 10 首，使用本次对话提供的场景、曲风或歌手，从核验通过的本地公开音频中选曲
+- 用户请听见挑歌或按场景选曲时，Agent 先调用 `recommend_songs`。首轮数量不足时，同一工具接收 `follow_up` 中的原条件与 1 至 6 个相关 `extra_keywords`，后端合并去重后返回一次最终结果。查找具体歌曲或歌手时使用 `search_songs`
 - 搜索与推荐默认在对话内返回播放器卡片，展开方式由客户端提供。Codex 刚添加连接且当前轮还未加载工具时，在新对话中直接发送找歌或推荐请求
 - 用户点击「在听见中打开」后进入听见主页并尝试自动播放，浏览器要求手动确认时点「继续播放」
 - 网页接入说明位于 `/SKILL.md`。浏览型助手可通过 `GET /api/agent/search?query=关键词` 或 `GET /api/agent/recommend?scene=工作` 获取同样的曲目数据与听见单曲链接
@@ -45,6 +45,6 @@ install -m 0644 "$media_dir/player.html.new" "$media_dir/player.html"
 
 ## 验收
 
-- 用 MCP 客户端验证 `tools/list`、搜索和推荐直接显示卡片、默认推荐 10 首、部分结果和限流
+- 用 MCP 客户端验证 `tools/list`、搜索卡片、默认推荐 10 首、补选一次并合并后的推荐卡片，以及限流
 - 验证「在听见中打开」进入听见主页，底栏选中对应歌曲并尝试播放。浏览器阻止自动播放时，检查「继续播放」可起播
 - 用 ChatGPT 桌面端的测试会话验收点击起播、暂停、拖动和网页回退，并核对浏览器里下载的 Skill 与插件包内一致
