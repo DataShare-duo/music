@@ -30,23 +30,25 @@ export function useDesktopMediaSession(player: ReturnType<typeof usePlayer>) {
     }
   }
 
+  const current = () => player.current ?? player.agentTrack
   watch(
-    () => player.current,
+    current,
     (song) => {
+      const cover = player.current?.cover_url
       if (typeof MediaMetadata !== 'undefined')
         media.metadata = song
           ? new MediaMetadata({
               title: song.title,
               artist: song.artist,
               album: song.album,
-              artwork: /^https?:\/\//.test(song.cover_url) ? [{ src: song.cover_url }] : [],
+              artwork: cover && /^https?:\/\//.test(cover) ? [{ src: cover }] : [],
             })
           : null
     },
     { immediate: true },
   )
   watch(
-    () => [player.current, player.playing] as const,
+    () => [current(), player.playing] as const,
     ([song, playing]) => {
       media.playbackState = song ? (playing ? 'playing' : 'paused') : 'none'
     },

@@ -26,7 +26,7 @@ READ_ONLY = types.ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 def result(data: AgentResults) -> types.CallToolResult:
     lines = [
         f"{' '.join(song.title.split())} · {' '.join(song.artist.split())} · {song.source_name} "
-        f"— [在听见打开]({song.web_url})"
+        f"— [在听见中打开]({song.web_url})"
         for song in data.items
     ]
     if data.message:
@@ -45,15 +45,15 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         "tingjian-music",
         title="听见音乐",
         instructions=(
-            "搜索和推荐结果可直接显示为听见播放器卡片。"
-            "文本客户端可使用结果里的听见网页链接，播放由用户点击开始。"
+            "搜索和推荐工具已经返回播放器卡片。拿到结果后直接结束本次请求，"
+            "把播放和打开网页交给用户点击。纯文本客户端可展示结果中的听见链接。"
         ),
         website_url=catalog.origin,
     )
 
     @server.tool(
         title="搜索歌曲",
-        description="按歌名、歌手或关键词搜索，返回播放器卡片数据和听见单曲链接。",
+        description="按歌名、歌手或关键词搜索，结果已附播放器卡片和听见链接。",
         annotations=READ_ONLY,
         meta=PLAYER_META,
     )
@@ -67,8 +67,8 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
     @server.tool(
         title="推荐歌曲",
         description=(
-            "按当次对话的场景、曲风或歌手推荐，直接返回播放器卡片数据和听见单曲链接。"
-            "默认 10 首，候选不足时返回实际数量。"
+            "按当次对话的场景、曲风或歌手推荐已核验可播放的曲目，结果已附播放器卡片。"
+            "默认 10 首，候选不足时返回实际数量。收到结果后直接向用户交付。"
         ),
         annotations=READ_ONLY,
         meta=PLAYER_META,
@@ -79,11 +79,11 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         artist: Preference = "",
         limit: Limit = 10,
     ) -> types.CallToolResult:
-        return result(await catalog.recommend(scene, genre, artist, limit))
+        return result(catalog.recommend(scene, genre, artist, limit))
 
     @server.tool(
         title="打开听见播放器",
-        description="用搜索或推荐返回的曲目 ID 显示播放列表。用户点击后才播放，所有曲目都有听见网页入口。",
+        description="仅在用户明确要求重新打开或指定曲目组单时，用已有曲目 ID 显示播放器卡片。",
         annotations=READ_ONLY,
         meta=PLAYER_META,
     )

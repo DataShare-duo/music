@@ -1,6 +1,8 @@
 import asyncio
 import json
+import wave
 from contextlib import asynccontextmanager
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -40,21 +42,32 @@ class MetadataProviders:
 async def system(tmp_path):
     media = tmp_path / "media"
     media.mkdir()
-    # Opaque test bytes exercise HTTP Range without generating an audio recording.
-    (media / "fixture.ogg").write_bytes(b"OggS0123456789")
+    # Silent PCM exercises the audio parser and Range response.
+    with wave.open(str(media / "fixture.wav"), "wb") as silent:
+        silent.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        silent.writeframes(bytes(3200))
+    (media / "broken.wav").write_bytes(b"not audio")
+    sample = {
+        "source": "library",
+        "source_track_id": "demo",
+        "title": "平台测试 <试听>",
+        "artist": "测试歌手",
+        "duration": 80,
+        "file": "fixture.wav",
+        "rights": "测试文件",
+        "credit": "测试样本",
+        "reference": "https://example.test/rights",
+        "tags": ["轻音乐"],
+    }
     (media / "manifest.json").write_text(
         json.dumps(
             [
+                sample,
                 {
-                    "source": "library",
-                    "source_track_id": "demo",
-                    "title": "平台测试 <试听>",
-                    "artist": "测试歌手",
-                    "duration": 80,
-                    "file": "fixture.ogg",
-                    "rights": "测试文件",
-                    "credit": "测试样本",
-                    "reference": "https://example.test/rights",
+                    **sample,
+                    "source_track_id": "broken",
+                    "title": "损坏的文件",
+                    "file": "broken.wav",
                 },
             ]
         ),
@@ -146,12 +159,16 @@ async def verify_remote_tools(client):
     assert "听见播放器" in resource["text"]
 
     suggestions = await tool(client, "recommend_songs")
-    assert len(suggestions["items"]) == 10
+    assert suggestions["status"] == "ready"
+    assert [row["source_track_id"] for row in suggestions["items"]] == ["demo"]
+    assert suggestions["retry_after_sec"] == 0
     browser_suggestions = await client.get("/api/agent/recommend")
     assert browser_suggestions.status_code == 200
-    browser_items = browser_suggestions.json()["items"]
-    assert len(browser_items) == 10
-    assert all(item["web_url"].startswith(ORIGIN + "/listen?") for item in browser_items)
+    assert browser_suggestions.json() == suggestions
+    work = await tool(client, "recommend_songs", scene="工作", artist="测试歌手")
+    assert work["items"] == suggestions["items"]
+    unmatched = await tool(client, "recommend_songs", genre="不存在的曲风")
+    assert unmatched["status"] == "empty" and unmatched["items"] == []
     searched = await tool(client, "search_songs", query="测试", source="netease", page=2)
     assert searched["page"] == 2 and searched["has_more"]
     assert len(searched["items"]) == 20
@@ -170,13 +187,25 @@ async def verify_remote_tools(client):
     assert played["items"] == [sample, unavailable]
     assert sample["playback"] == "available" and unavailable["playback"] == "unavailable"
     for item in played["items"]:
-        assert item["web_url"].startswith(ORIGIN + "/listen?")
+        url = urlsplit(item["web_url"])
+        assert url.path == "/" and url.netloc == urlsplit(ORIGIN).netloc
+        assert parse_qs(url.query) == {
+            "play": ["1"],
+            "s": [item["source"]],
+            "t": [item["source_track_id"]],
+        }
         assert "audio_url" not in item
 
-    listen = await client.get(sample["web_url"])
+    track = await client.get("/api/agent/track?s=library&t=demo")
+    assert track.json() == sample
+    assert sample["duration"] == pytest.approx(0.2)
+    broken = await client.get("/api/agent/track?s=library&t=broken")
+    assert broken.json()["playback"] == "unavailable"
+    assert (await client.get("/api/agent/track?s=library&t=missing")).status_code == 404
+    listen = await client.get("/listen?s=library&t=demo")
     assert listen.status_code == 200 and "&lt;试听&gt;" in listen.text
     assert '<audio controls preload="none"' in listen.text
-    listen = await client.get(unavailable["web_url"])
+    listen = await client.get(f"/listen?s={unavailable['source']}&t={unavailable['source_track_id']}")
     assert listen.status_code == 200 and "暂无网页试听" in listen.text
     assert "<audio" not in listen.text
     assert (await client.get("/listen?s=netease&t=missing")).status_code == 404
@@ -185,9 +214,10 @@ async def verify_remote_tools(client):
         "/mcp-media/library/demo",
         headers={"range": "bytes=0-3", "origin": "null", "sec-fetch-site": "cross-site"},
     )
-    assert media.status_code == 206 and media.content == b"OggS"
+    assert media.status_code == 206 and media.content == b"RIFF"
     assert media.headers["access-control-allow-origin"] == "*"
-    assert media.headers["content-type"] == "audio/ogg"
+    assert media.headers["content-type"] == "audio/wav"
+    assert (await client.get("/mcp-media/library/broken")).status_code == 404
     assert (await client.get("/mcp-media/netease/home-1")).status_code == 404
 
 

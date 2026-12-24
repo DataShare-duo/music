@@ -6,7 +6,8 @@
 
 - 添加远程 MCP 服务，选择 Streamable HTTP，地址填写 `https://music-share.bot.cd/mcp`，听见服务支持免注册访客访问
 - 从 `https://music-share.bot.cd/agents/tingjian-music.zip` 下载并解压插件包，从解压目录运行 `codex plugin marketplace add ./tingjian-music`，在桌面端的插件目录选择「DataShare 听见音乐」并安装。使用自定义 MCP 的 ChatGPT 工作区可在插件设置中登记远程地址，再从有权限的会话调用
-- 默认推荐 10 首，使用本次对话提供的场景、曲风或歌手。搜索与推荐直接返回播放器卡片数据，支持 MCP Apps 的宿主可以渲染卡片，操作播放由用户点击
+- 默认推荐 10 首，使用本次对话提供的场景、曲风或歌手，从核验通过的本地公开音频中选曲。符合条件的歌曲不足时返回实际数量
+- 搜索与推荐直接返回播放器卡片，Agent 拿到结果即可结束。用户点击「在听见中打开」后进入听见主页并尝试自动播放，浏览器要求手动确认时点「继续播放」
 - 网页接入说明位于 `/SKILL.md`。浏览型助手可通过 `GET /api/agent/search?query=关键词` 或 `GET /api/agent/recommend?scene=工作` 获取同样的曲目数据与听见单曲链接
 - 搜索「星条旗永不落」并打开播放器，可用 1909 年的馆藏公版录音核对点击起播、暂停和进度拖动
 
@@ -36,12 +37,12 @@ install -m 0644 "$media_dir/player.html.new" "$media_dir/player.html"
 
 ## 试听清单
 
-在媒体目录放置 `manifest.json` 和经核验可公开播放的本地音频。清单是 JSON 数组，每条包含 `source`、`source_track_id`、`title`、`artist`、`duration`、`file`、`rights`、`credit` 和 `reference`，可加入 `album` 和 `tags`。将独立收录的试听文件设为 `source=library`，`duration` 使用秒，`reference` 记录核验依据
+在媒体目录放置 `manifest.json` 和经核验可公开播放的本地音频。清单是 JSON 数组，每条包含 `source`、`source_track_id`、`title`、`artist`、`duration`、`file`、`rights`、`credit` 和 `reference`，可加入 `album` 和 `tags`。将独立收录的试听文件设为 `source=library`，`duration` 使用秒，`reference` 记录授权依据。服务启动时核验音频格式及实际时长，推荐时使用 `tags` 匹配场景和曲风
 
 1909 年公版示例的原录音由 Thomas Edison National Historical Park 保存，馆藏编号 EDIS-SRP-0194-20。数字文件和权利说明见 [馆藏录音页面](https://commons.wikimedia.org/wiki/File:Sousa%27s_band.stars_stripes_forever.EDIS-SRP-0194-20.ogg)
 
 ## 验收
 
 - 用 MCP 客户端验证 `tools/list`、搜索和推荐直接显示卡片、默认推荐 10 首、部分结果和限流
-- 验证有试听和暂无试听的曲目均打开听见网站的 `/listen` 单曲页
+- 验证「在听见中打开」进入听见主页，底栏选中对应歌曲并尝试播放。浏览器阻止自动播放时，检查「继续播放」可起播
 - 用 ChatGPT 桌面端的测试会话验收点击起播、暂停、拖动和网页回退，并核对浏览器里下载的 Skill 与插件包内一致

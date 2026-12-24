@@ -31,7 +31,7 @@ async function play(track: Track, web: URL) {
     await audio.play()
   } catch (error) {
     if (!(error instanceof DOMException && error.name === 'AbortError')) {
-      status.textContent = '当前无法起播，可以在听见网页打开单曲'
+      status.textContent = '当前无法起播，可以在听见中打开'
     }
   }
 }
@@ -51,7 +51,12 @@ function render(tracks: Track[], message: string) {
     } catch {
       continue
     }
-    if (!['https:', 'http:'].includes(web.protocol) || web.pathname !== '/listen') continue
+    if (!['https:', 'http:'].includes(web.protocol)) continue
+    if (web.pathname === '/listen') {
+      web.pathname = '/'
+      web.searchParams.set('play', '1')
+    }
+    if (web.pathname !== '/' || web.searchParams.get('play') !== '1') continue
 
     const row = document.createElement('li')
     const label = document.createElement('div')
@@ -75,11 +80,12 @@ function render(tracks: Track[], message: string) {
     } else {
       actions.append(text('small', '暂无试听'))
     }
-    const link = text('a', '在听见打开')
+    const link = text('a', '在听见中打开')
     link.href = web.href
     link.target = '_blank'
     link.rel = 'noopener noreferrer'
     link.addEventListener('click', (event) => {
+      audio.pause()
       if (!app.getHostCapabilities()?.openLinks) return
       event.preventDefault()
       void app.openLink({ url: web.href }).then(
@@ -107,7 +113,7 @@ app.ontoolcancelled = () => {
   status.textContent = '已取消加载歌曲'
 }
 audio.addEventListener('error', () => {
-  if (audio.hasAttribute('src')) status.textContent = '当前无法起播，可以在听见网页打开单曲'
+  if (audio.hasAttribute('src')) status.textContent = '当前无法起播，可以在听见中打开'
 })
 void app.connect().catch(() => {
   status.textContent = '播放器暂不可用，可以使用听见网页链接'

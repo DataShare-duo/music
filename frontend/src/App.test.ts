@@ -481,13 +481,51 @@ it('opens Agent setup with one copyable instruction', async () => {
   expect(root.querySelector('#agent-title')?.previousElementSibling?.tagName).toBe('svg')
   expect(root.textContent).not.toContain('连接 MCP')
   expect(root.querySelector<HTMLTextAreaElement>('#agent-instruction')?.value).toBe(
-    '按 https://music-share.bot.cd/SKILL.md 帮我接入听见音乐，推荐 10 首适合工作时听的歌并打开播放器',
+    '按 https://music-share.bot.cd/SKILL.md 帮我接入听见音乐，推荐 10 首适合工作时听的可播放歌曲，在对话内显示播放器后结束',
   )
   expect(root.querySelector('.agent-page details')).toBeNull()
   expect(root.textContent).not.toContain('其他接入方式')
   history.back()
   await vi.waitFor(() => expect(location.pathname).toBe('/'))
   await vi.waitFor(() => expect(root.querySelector('.hero')).not.toBeNull())
+})
+
+it('opens an Agent track in the homepage player and offers a click when autoplay is blocked', async () => {
+  app.unmount()
+  history.replaceState(null, '', '/?play=1&s=library&t=demo')
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play')
+  play.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'))
+  play.mockResolvedValue(undefined)
+  const request = '/agent/track?s=library&t=demo'
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === request) {
+      return {
+        source: 'library',
+        source_track_id: 'demo',
+        title: '试听曲目',
+        artist: '测试歌手',
+        source_name: '听见公开试听',
+        playback: 'available',
+      }
+    }
+    if (path === '/account/auth/session') return { email: null }
+    return list
+  })
+  app = createApp(App, { desktop: true, cloud: true }).use(createPinia())
+  app.mount(root)
+  await rendered()
+
+  expect(location.pathname).toBe('/')
+  expect(root.querySelector('.hero')).not.toBeNull()
+  const footer = root.querySelector('.player')!
+  expect(footer.querySelector('.now b')?.textContent).toBe('试听曲目')
+  expect(footer.querySelector('audio')?.getAttribute('src')).toBe('/mcp-media/library/demo')
+  const resume = footer.querySelector<HTMLButtonElement>('.player-message button')!
+  expect(resume.textContent).toBe('继续播放')
+  resume.click()
+  expect(play).toHaveBeenCalledTimes(2)
+  expect(vi.mocked(api).mock.calls.filter(([path]) => path === request)).toHaveLength(1)
 })
 
 it('waits for the server retry interval on Web search and then renders results', async () => {

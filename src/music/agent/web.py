@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from music.agent.catalog import (
     AgentCatalog,
     AgentResults,
+    AgentSong,
     Keyword,
     Limit,
     Page,
@@ -40,7 +41,14 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
     async def recommend(
         scene: Preference = "", genre: Preference = "", artist: Preference = "", limit: Limit = 10
     ):
-        return await catalog.recommend(scene, genre, artist, limit)
+        return catalog.recommend(scene, genre, artist, limit)
+
+    @router.get("/api/agent/track", response_model=AgentSong)
+    async def track(s: Source, t: TrackID):
+        songs = await catalog.lookup([TrackKey(source=s, source_track_id=t)])
+        if not songs:
+            raise AppError("song_not_found", "这首歌曲暂未找到", 404)
+        return songs[0]
 
     @router.get("/listen", response_class=HTMLResponse)
     async def listen(s: Source, t: TrackID):
@@ -51,8 +59,8 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
             details = f"<p>{escape(song.artist)} · {escape(song.source_name)}</p>"
         else:
             title, details = "这首歌曲暂未找到", ""
-        audio = catalog.media.get((s, t))
-        if songs and songs[0].playback == "available" and audio:
+        audio = catalog.playable_audio((s, t))
+        if songs and audio:
             caption = escape(f"{audio.entry.rights} · {audio.entry.credit}")
             body = (
                 f'<audio controls preload="none" src="/mcp-media/{s}/{t}" '
@@ -75,8 +83,8 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
 
     @router.api_route("/mcp-media/{source}/{track_id}", methods=["GET", "HEAD"])
     async def media(source: Source, track_id: TrackID):
-        audio = catalog.media.get((source, track_id))
-        if not audio or not audio.path.is_file():
+        audio = catalog.playable_audio((source, track_id))
+        if not audio:
             raise AppError("media_unavailable", "当前暂无网页试听", 404)
         return FileResponse(
             audio.path,

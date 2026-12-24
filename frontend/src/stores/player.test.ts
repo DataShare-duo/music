@@ -153,6 +153,31 @@ describe('player state and playback lifecycle', () => {
     expect(post).toHaveBeenCalledTimes(1)
   })
 
+  it('uses the verified Agent track for playback without opening a provider session', async () => {
+    player.enableDesktop(true)
+    const agentTrack = {
+      source: 'library',
+      source_track_id: 'demo',
+      title: '试听曲目',
+      playback: 'available',
+    }
+    vi.mocked(api).mockResolvedValue(agentTrack)
+    await player.openAgentTrack('library', 'demo')
+    element.dispatchEvent(new Event('playing'))
+    expect(player.playing).toBe(true)
+    expect(player.agentTrack).toEqual(agentTrack)
+    expect(post).not.toHaveBeenCalled()
+    element.dispatchEvent(new Event('ended'))
+    expect(player.playing).toBe(false)
+    expect(api).toHaveBeenCalledTimes(1)
+
+    vi.mocked(api).mockResolvedValue({ ...agentTrack, playback: 'unavailable' })
+    await player.openAgentTrack('library', 'demo')
+    expect(element.hasAttribute('src')).toBe(false)
+    expect(player.message).toContain('暂无可播放')
+    expect(element.play).toHaveBeenCalledTimes(1)
+  })
+
   it('reuses a link already refreshed by backend instead of spending another refresh', async () => {
     await player.play(song())
     vi.mocked(api).mockResolvedValueOnce({ ...playback('session', 2), state: 'streaming' })

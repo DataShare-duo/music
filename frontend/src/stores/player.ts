@@ -1,6 +1,15 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { api, post, ApiError, sourceNames, type Playback, type Song, type SongList } from '../api'
+import {
+  api,
+  post,
+  ApiError,
+  sourceNames,
+  type AgentTrack,
+  type Playback,
+  type Song,
+  type SongList,
+} from '../api'
 import { restoreSong, sameSong, songKey, wait } from '../desktop-songs'
 
 const continuationBackoff: Record<string, number> = { rate_limited: 60_000, service_busy: 5_000 }
@@ -16,6 +25,7 @@ function requestId(): string {
 
 export const usePlayer = defineStore('player', () => {
   const current = ref<Song | null>(null)
+  const agentTrack = ref<AgentTrack | null>(null)
   const queue = ref<Song[]>([])
   const session = ref<Playback | null>(null)
   const playing = ref(false)
@@ -100,10 +110,14 @@ export const usePlayer = defineStore('player', () => {
     listen('durationchange', updateMedia)
     listen('progress', updateMedia)
     listen('waiting', () => {
-      if (session.value && !failed.value) loading.value = true
+      if ((session.value || agentTrack.value) && !failed.value) loading.value = true
     })
     listen('ended', () => {
       playing.value = false
+      if (agentTrack.value) {
+        loading.value = false
+        return
+      }
       if (desktopEnabled) {
         loading.value = false
         event('歌曲自然结束')
@@ -121,12 +135,13 @@ export const usePlayer = defineStore('player', () => {
   }
 
   async function onPlaying() {
-    if (!session.value || !audio || failed.value) return
+    if ((!session.value && !agentTrack.value) || !audio || failed.value) return
     playing.value = true
     loading.value = false
     needsGesture.value = false
     message.value = ''
     updateMedia()
+    if (!session.value) return
     const id = session.value.id
     if (desktopEnabled && current.value && started.value?.id !== id) {
       started.value = {
@@ -192,6 +207,56 @@ export const usePlayer = defineStore('player', () => {
     }
   }
 
+  function prepareSelection(song: Song | null) {
+    audio?.pause()
+    session.value = null
+    agentTrack.value = null
+    audio?.removeAttribute('src')
+    audio?.load()
+    current.value = song
+    position.value = duration.value = 0
+    seekable.value = false
+    loading.value = true
+    playing.value = failed.value = needsGesture.value = false
+    recovering = false
+    countedSession = null
+    playErrorCode = ''
+  }
+
+  async function openAgentTrack(source: string, trackId: string) {
+    if (!publicWeb || !audio) return
+    pendingSelection?.abort()
+    cancelContinuation()
+    resumeContinuation.value = false
+    const token = ++generation
+    prepareSelection(null)
+    queue.value = []
+    message.value = '正在打开歌曲…'
+    const selection = new AbortController()
+    pendingSelection = selection
+    try {
+      const query = new URLSearchParams({ s: source, t: trackId })
+      const track = await api<AgentTrack>(`/agent/track?${query}`, { signal: selection.signal })
+      if (token !== generation || !audio) return
+      agentTrack.value = track
+      if (track.playback === 'available') {
+        const s = encodeURIComponent(track.source)
+        const t = encodeURIComponent(track.source_track_id)
+        audio.src = `/mcp-media/${s}/${t}`
+        await tryPlay(token)
+      } else {
+        loading.value = false
+        message.value = '这首歌曲暂无可播放的音频'
+      }
+    } catch (error) {
+      if (token !== generation) return
+      loading.value = false
+      message.value = (error as Error).message
+    } finally {
+      if (token === generation) pendingSelection = null
+    }
+  }
+
   async function play(
     song: Song,
     songs?: Song[],
@@ -207,18 +272,7 @@ export const usePlayer = defineStore('player', () => {
     const token = ++generation
     const requestRevision = availabilityRevision.value
     if (songs) queue.value = [...songs]
-    audio?.pause()
-    session.value = null
-    audio?.removeAttribute('src')
-    audio?.load()
-    current.value = song
-    position.value = duration.value = 0
-    seekable.value = false
-    loading.value = true
-    playing.value = failed.value = needsGesture.value = false
-    recovering = false
-    countedSession = null
-    playErrorCode = ''
+    prepareSelection(song)
     event('切换歌曲 · ' + song.title)
     message.value = '正在实时获取音乐链接…'
     try {
@@ -287,7 +341,14 @@ export const usePlayer = defineStore('player', () => {
   }
 
   async function recover() {
-    if (!session.value || !audio || recovering || failed.value) return
+    if (!audio || failed.value) return
+    if (agentTrack.value?.playback === 'available') {
+      loading.value = playing.value = needsGesture.value = false
+      failed.value = true
+      message.value = '当前音频暂时无法播放，点击重试'
+      return
+    }
+    if (!session.value || recovering) return
     const token = generation
     const id = session.value.id
     const resumeAt = position.value
@@ -451,14 +512,19 @@ export const usePlayer = defineStore('player', () => {
       await continueFromHome()
       return
     }
-    if (!current.value) return
-    if (failed.value || !session.value) {
+    const agentPlayable = agentTrack.value?.playback === 'available'
+    if (!current.value && !agentPlayable) return
+    if (current.value && (failed.value || !session.value)) {
       await play(current.value)
       return
     }
     if (playing.value) {
       pause()
       return
+    }
+    if (agentPlayable && failed.value) {
+      failed.value = false
+      audio.load()
     }
     message.value = ''
     await tryPlay(generation)
@@ -493,6 +559,7 @@ export const usePlayer = defineStore('player', () => {
 
   return {
     current,
+    agentTrack,
     queue,
     session,
     playing,
@@ -515,6 +582,7 @@ export const usePlayer = defineStore('player', () => {
     rememberRecommendations,
     enableDesktop,
     attach,
+    openAgentTrack,
     play,
     toggle,
     pause,

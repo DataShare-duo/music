@@ -100,14 +100,14 @@ class RangeFile(io.RawIOBase):
         return len(data)
 
 
-def parse_duration(file):
+def parse_duration(file, *, formats=None):
     import mutagen
     from mutagen.flac import FLAC
     from mutagen.mp3 import MP3
     from mutagen.mp4 import MP4
     from mutagen.wave import WAVE
 
-    parsed = mutagen.File(file, options=[MP3, MP4, FLAC, WAVE])
+    parsed = mutagen.File(file, options=formats or [MP3, MP4, FLAC, WAVE])
     if parsed is None or not parsed.info or getattr(parsed.info, "sketchy", False):
         raise ProbeUnsupported("Unrecognized audio container")
     duration = float(parsed.info.length)

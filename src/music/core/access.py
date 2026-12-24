@@ -13,7 +13,7 @@ from music.core.limits import Capacity, Lease
 
 STREAM_PATH = re.compile(r"^/api/playbacks/([^/]+)/stream$")
 MCP_MEDIA_PATH = re.compile(r"^/mcp-media/[a-z]+/[A-Za-z0-9_-]{1,100}$")
-AGENT_QUERY_PATHS = {"/mcp", "/api/agent/search", "/api/agent/recommend"}
+AGENT_QUERY_PATHS = {"/mcp", "/api/agent/search", "/api/agent/recommend", "/api/agent/track"}
 ACTION_PATH = re.compile(
     r"^/api/(?:(?:miniprogram|desktop|web|mobile/v1|account)/)?(songs/[^/]+/playbacks|playbacks/[^/]+/refresh|personal)$"
 )

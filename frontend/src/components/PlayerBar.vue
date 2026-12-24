@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   LoaderCircle,
   Play,
@@ -13,10 +13,17 @@ import {
 import { sourceNames, time } from '../api'
 import { usePlayer } from '../stores/player'
 import Cover from './Cover.vue'
-defineProps<{ desktop?: boolean; web?: boolean }>()
+const props = defineProps<{ desktop?: boolean; web?: boolean }>()
 const emit = defineEmits<{ expand: []; share: [] }>()
 const player = usePlayer(),
   element = ref<HTMLAudioElement>()
+const song = computed(() => player.current ?? player.agentTrack)
+const expandable = computed(() => props.desktop && !!player.current)
+const sourceName = computed(() =>
+  player.current
+    ? player.session?.play_source_name || sourceNames[player.current.source]
+    : player.agentTrack?.source_name,
+)
 onMounted(() => element.value && player.attach(element.value))
 onUnmounted(() => player.detach())
 </script>
@@ -24,24 +31,21 @@ onUnmounted(() => player.detach())
   <footer class="player" aria-label="音乐播放器">
     <audio ref="element" preload="metadata" />
     <component
-      :is="desktop ? 'button' : 'div'"
-      v-if="player.current"
+      :is="expandable ? 'button' : 'div'"
+      v-if="song"
       class="now"
-      :class="{ 'now-desktop': desktop }"
-      :aria-label="desktop ? '展开播放器' : undefined"
-      @click="desktop && emit('expand')"
+      :class="{ 'now-desktop': expandable }"
+      :aria-label="expandable ? '展开播放器' : undefined"
+      @click="expandable && emit('expand')"
     >
       <Cover
-        :key="player.current.id"
-        :url="player.current.cover_url"
-        :title="player.current.title"
+        :key="song.source + ':' + song.source_track_id"
+        :url="player.current?.cover_url"
+        :title="song.title"
       />
       <div class="now-text">
-        <b>{{ player.current.title }}</b
-        ><small
-          >{{ player.current.artist }} ·
-          {{ player.session?.play_source_name || sourceNames[player.current.source] }}</small
-        >
+        <b>{{ song.title }}</b
+        ><small>{{ song.artist }} · {{ sourceName }}</small>
       </div>
     </component>
     <div v-else class="now">
@@ -65,7 +69,9 @@ onUnmounted(() => player.detach())
           "
           @click="player.toggle()"
           :disabled="
-            (!player.current && !player.resumeContinuation) ||
+            (!player.current &&
+              player.agentTrack?.playback !== 'available' &&
+              !player.resumeContinuation) ||
             (player.loading && !player.continuing)
           "
         >

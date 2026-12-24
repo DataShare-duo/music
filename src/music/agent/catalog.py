@@ -1,14 +1,23 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlencode, urlsplit
 
+from mutagen import MutagenError
+from mutagen.mp3 import MP3
+from mutagen.mp4 import MP4
+from mutagen.oggflac import OggFLAC
+from mutagen.oggopus import OggOpus
+from mutagen.oggvorbis import OggVorbis
+from mutagen.wave import WAVE
 from pydantic import AnyHttpUrl, BaseModel, Field, TypeAdapter
 from sqlalchemy import select, tuple_
 
+from music.core.audio_probe import parse_duration
 from music.core.errors import AppError
 from music.db.models import Song
 from music.providers import AppSource
@@ -24,7 +33,13 @@ Preference = Annotated[str, Field(max_length=100)]
 Page = Annotated[int, Field(ge=1, le=100)]
 Limit = Annotated[int, Field(ge=1, le=20)]
 SEARCH_WAIT = 3
-AUDIO_TYPES = {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".wav": "audio/wav"}
+AUDIO_TYPES = {
+    ".mp3": ("audio/mpeg", [MP3]),
+    ".ogg": ("audio/ogg", [OggVorbis, OggOpus, OggFLAC]),
+    ".m4a": ("audio/mp4", [MP4]),
+    ".wav": ("audio/wav", [WAVE]),
+}
+logger = logging.getLogger(__name__)
 
 
 class TrackKey(BaseModel):
@@ -53,6 +68,7 @@ class LocalAudio:
     entry: MediaEntry
     path: Path
     media_type: str
+    duration: float
 
 
 class AgentSong(TrackKey):
@@ -83,18 +99,24 @@ def read_media(root: Path | None) -> dict[tuple[str, str], LocalAudio]:
     for entry in entries:
         name = Path(entry.file)
         path = (root / name).resolve()
-        media_type = AUDIO_TYPES.get(name.suffix.lower())
+        audio_type = AUDIO_TYPES.get(name.suffix.lower())
         if (
             str(name) != name.name
             or "/" in entry.file
             or "\\" in entry.file
             or path.parent != root
             or not path.is_file()
-            or not media_type
+            or not audio_type
             or entry.key in files
         ):
             raise ValueError(f"试听清单文件无效或重复：{entry.file}")
-        files[entry.key] = LocalAudio(entry, path, media_type)
+        media_type, formats = audio_type
+        try:
+            duration = parse_duration(path, formats=formats)
+        except (MutagenError, OSError):
+            logger.warning("试听文件未通过音频格式和时长核验：%s", entry.file)
+            duration = 0.0
+        files[entry.key] = LocalAudio(entry, path, media_type, duration)
     return files
 
 
@@ -130,21 +152,26 @@ class AgentCatalog:
             raise ValueError("MUSIC_MCP_PUBLIC_ORIGIN 必须是站点来源")
         self.media = read_media(media_dir)
 
+    def playable_audio(self, key: tuple[str, str]) -> LocalAudio | None:
+        audio = self.media.get(key)
+        if audio and audio.duration > 0 and audio.path.is_file():
+            return audio
+        return None
+
     def song(self, row: MediaEntry | Song | SongView) -> AgentSong:
         key = TrackKey(source=row.source, source_track_id=row.source_track_id)
-        audio = self.media.get(key.key)
-        available = audio is not None and audio.path.is_file()
-        metadata = audio.entry if available else row
-        query = urlencode({"s": key.source, "t": key.source_track_id})
+        audio = self.playable_audio(key.key)
+        metadata = audio.entry if audio else row
+        query = urlencode({"play": "1", "s": key.source, "t": key.source_track_id})
         return AgentSong(
             **key.model_dump(),
             title=metadata.title,
             artist=metadata.artist,
             album=metadata.album,
-            duration=metadata.duration,
+            duration=audio.duration if audio else metadata.duration,
             source_name=SOURCE_NAMES.get(key.source, "听见公开试听"),
-            web_url=f"{self.origin}/listen?{query}",
-            playback="available" if available else "unavailable",
+            web_url=f"{self.origin}/?{query}",
+            playback="available" if audio else "unavailable",
         )
 
     def matching_media(self, query: str, source: str = "all") -> list[MediaEntry]:
@@ -228,33 +255,22 @@ class AgentCatalog:
             message=snapshot.message or "",
         )
 
-    async def recommend(self, scene: str, genre: str, artist: str, limit: int) -> AgentResults:
-        artist, genre, scene = clean(artist), clean(genre), clean(scene)
-        query = artist or genre or scene_keyword(scene)
-        if not query:
-            songs = await self.service.songs(home=True)
-            items = self.collect([*self.matching_media(""), *songs])[:limit]
-            return AgentResults(items=items, status="ready" if items else "empty")
-        results = await self.search(query, "all", 1)
-        items = results.items
+    def recommend(self, scene: str, genre: str, artist: str, limit: int) -> AgentResults:
+        artist, genre = clean(artist).casefold(), clean(genre)
+        mood = scene_keyword(clean(scene))
+        matches = self.matching_media(genre or mood)
         if artist:
-            items = [song for song in items if artist.casefold() in song.artist.casefold()]
-        # Use genre and scene to order known matches while retaining the artist constraint.
-        terms = {value.casefold() for value in (genre, scene_keyword(scene)) if value}
-
-        def relevance(song: AgentSong) -> int:
-            audio = self.media.get(song.key)
-            tags = audio.entry.tags if audio else []
-            description = " ".join((song.title, song.album, *tags)).casefold()
-            return sum(term in description for term in terms)
-
-        if terms:
-            items.sort(key=relevance, reverse=True)
-        results.items = items[:limit]
-        if not results.items and results.status == "ready":
-            results.status = "empty"
-            results.message = "暂无符合条件的推荐"
-        return results
+            matches = [entry for entry in matches if artist in entry.artist.casefold()]
+        if genre and mood:
+            mood_keys = {entry.key for entry in self.matching_media(mood)}
+            matches.sort(key=lambda entry: entry.key in mood_keys, reverse=True)
+        items = [song for song in self.collect(matches) if song.playback == "available"][:limit]
+        if not items:
+            return AgentResults(status="empty", message="暂无符合条件且可播放的歌曲")
+        return AgentResults(
+            items=items,
+            message=f"找到 {len(items)} 首符合条件且可播放的歌曲" if len(items) < limit else "",
+        )
 
     async def lookup(self, tracks: list[TrackKey]) -> list[AgentSong]:
         keys = list(dict.fromkeys(track.key for track in tracks))

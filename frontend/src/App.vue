@@ -330,6 +330,12 @@ onMounted(() => {
   window.addEventListener('online', refreshAccount)
   window.addEventListener('pageshow', refreshAccount)
   window.addEventListener('storage', syncAccount)
+  if (publicWeb && location.pathname === '/') {
+    const params = new URLSearchParams(location.search)
+    const source = params.get('s')
+    const trackId = params.get('t')
+    if (params.get('play') === '1' && source && trackId) void player.openAgentTrack(source, trackId)
+  }
   void load()
   if (props.desktop) void personal.load()
   else

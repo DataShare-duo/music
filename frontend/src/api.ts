@@ -18,6 +18,15 @@ export interface Song {
   play_source?: Source | null
   play_source_name?: string | null
 }
+export interface AgentTrack {
+  source: Source | 'library'
+  source_track_id: string
+  title: string
+  artist: string
+  album: string
+  source_name: string
+  playback: 'available' | 'unavailable'
+}
 export interface SongList {
   items: Song[]
   count: number

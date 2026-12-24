@@ -1,25 +1,25 @@
 ---
 name: tingjian-music
-description: 通过听见音乐搜索歌曲、按场景或歌手推荐，并打开对话内播放器或听见的网页单曲页。适用于找歌、选歌和请求试听。
+description: 通过听见音乐搜索歌曲、按场景或歌手推荐可播放的曲目，并在对话内显示播放器卡片。适用于找歌、选歌和请求试听。
 compatibility: 需要联网，支持远程 MCP 或通过公开网址读取结果
 metadata:
   author: DataShare
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # 听见音乐
 
 ## 首次接入
 
-- 已经能调用听见工具时直接处理用户请求
+- 已经能调用听见工具时，直接调用对应的搜索或推荐工具
 - 用户明确要求接入时，使用当前助手自带的远程服务配置，添加 `tingjian-music`，地址为 `https://music-share.bot.cd/mcp`，传输方式为 Streamable HTTP，免登录。在有终端权限的 Codex 中可用 `codex mcp add tingjian-music --url https://music-share.bot.cd/mcp`
-- 如果当前会话无法添加服务或立即调用新工具，用网页方式完成本次请求。推荐读取 `https://music-share.bot.cd/api/agent/recommend`，可带 `scene`、`genre`、`artist` 和 `limit`，例如 [工作时的推荐](https://music-share.bot.cd/api/agent/recommend?scene=%E5%B7%A5%E4%BD%9C)。搜索读取 `https://music-share.bot.cd/api/agent/search`，用 `query` 传入关键词
+- 当前会话无法调用听见工具时，可用 HTTP 读取结果并把链接交给用户点击。推荐读取 `https://music-share.bot.cd/api/agent/recommend`，可带 `scene`、`genre`、`artist` 和 `limit`。搜索读取 `https://music-share.bot.cd/api/agent/search`，用 `query` 传入关键词
 
 ## 找歌与试听
 
 - 找歌时调用 `search_songs`，把歌名、歌手或关键词作为 `query`，只有用户指定音源时才限制 `source`
-- 推荐时调用 `recommend_songs`，提取本次对话的 `scene`、`genre` 和 `artist`，默认 10 首。候选不足时只展示实际返回的曲目
-- 搜索和推荐结果已带播放器卡片，可由支持卡片的客户端直接显示。用户点击后才开始播放，查看已返回的歌曲时可用 `show_player` 重新打开卡片
-- 展示实际返回的歌名、歌手和来源，用 `web_url` 作为「在听见打开」链接
-- `playback` 为 `unavailable` 的歌曲在听见单曲页显示试听状态
-- `pending` 或 `partial` 时先展示已有结果，按 `retry_after_sec` 提示重试。再次调用仍在等待时把已有结果交给用户
+- 推荐时调用一次 `recommend_songs`，提取本次对话的 `scene`、`genre` 和 `artist`，默认 10 首。服务端只返回已核验可播放的曲目，候选不足时说明实际数量
+- **把工具结果作为本次请求的结束条件。** 搜索和推荐结果已经附带播放器卡片，显示由客户端处理。拿到结果后简短回复并结束。只有用户另行要求重新打开卡片或指定曲目组单时才调用 `show_player`
+- 播放、浏览器和「在听见中打开」由用户点击触发。把 `web_url` 作为链接交给用户，只有用户明确要求实测时才继续核验或打开浏览器
+- 纯文本客户端展示实际返回的歌名、歌手和听见链接。搜索结果中 `playback` 为 `unavailable` 的曲目显示「暂无试听」
+- 仅当搜索结果为 `pending` 且暂无曲目时，按 `retry_after_sec` 最多重试一次。已有部分结果时直接交付
