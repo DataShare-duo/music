@@ -141,18 +141,6 @@ def clean(value: str) -> str:
     return " ".join(value.strip().split())
 
 
-def random_selection(songs: list[AgentSong], limit: int) -> list[AgentSong]:
-    if len(songs) < limit:
-        return songs
-    inline = [song for song in songs if song.playback == "available"]
-    if len(inline) >= limit:
-        return random.sample(inline, limit)
-    catalog = [song for song in songs if song.playback == "catalog"]
-    selected = inline + random.sample(catalog, limit - len(inline))
-    random.shuffle(selected)
-    return selected
-
-
 def recording_key(song: Song) -> tuple[str, str]:
     verified = song.verified_track or {}
     source = verified.get("source")
@@ -259,7 +247,7 @@ class AgentCatalog:
             audio = self._file((row.source, row.source_track_id))
             if not audio and isinstance(row, Song):
                 audio = self._recording(row)
-            elif not audio and not include_unverified:
+            if not audio and not include_unverified:
                 continue
             try:
                 song = self.song(row, audio)
@@ -414,21 +402,23 @@ class AgentCatalog:
         mood = scene_keyword(clean(filters.scene))
         terms = [genre or mood, *(extra_keywords or [])]
         songs = await self.verified_matches(terms, artist=artist, prefer=mood if genre else "")
-        if artist or genre or mood:
+        filtered = bool(artist or genre or mood)
+        if filtered:
             items = songs[: filters.limit]
         else:
-            items = random_selection(songs, filters.limit)
+            # With no filters, every playable recording was already considered.
+            items = random.sample(songs, min(len(songs), filters.limit))
         count = len(items)
-        if count < filters.limit and extra_keywords is None:
+        if filtered and count < filters.limit and extra_keywords is None:
             return AgentRecommendation(
                 items=items,
                 status="partial",
                 follow_up=filters,
-                message=f"首轮找到 {count} 首已验证歌曲，请提供相关关键词补选一次",
+                message=f"首轮找到 {count} 首可播放歌曲，请提供相关关键词补选一次",
             )
         if not items:
             return AgentRecommendation(status="empty", message=NO_PLAYABLE_TRACKS)
-        message = f"找到 {count} 首已验证歌曲" if count < filters.limit else ""
+        message = f"当前有 {count} 首符合条件的歌曲可播放" if count < filters.limit else ""
         return AgentRecommendation(items=items, message=message)
 
     async def lookup(self, tracks: list[TrackKey]) -> list[AgentSong]:

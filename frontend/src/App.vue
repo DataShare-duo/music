@@ -90,9 +90,15 @@ if (props.desktop) {
   )
 }
 const browsing = computed(() => mode.value === 'home' || mode.value === 'search')
-const catalogTrack = computed(() =>
-  player.agentTrack?.playback === 'catalog' ? player.agentTrack : null,
-)
+const showLinkedTrack = ref(false)
+const linkedTrack = computed(() => (showLinkedTrack.value ? player.agentTrack : null))
+const linkedPlayLabel = computed(() => {
+  if (player.loading) return '正在加载'
+  if (player.playing) return '暂停播放'
+  if (player.failed) return '重试播放'
+  const paused = player.position > 0 && player.position < player.duration
+  return player.needsGesture || paused ? '继续播放' : '播放歌曲'
+})
 const searchHint = props.desktop ? '聚合搜索各音乐来源' : '选择音乐来源，找到你想听的版本'
 const searchBackoff = computed(
   () => mode.value === 'search' && !!searched.value && searchRetryMessage.value,
@@ -270,7 +276,8 @@ function search(q = query.value) {
   void load()
 }
 function home() {
-  if (catalogTrack.value) player.agentTrack = null
+  showLinkedTrack.value = false
+  if (player.agentTrack && player.agentTrack.playback !== 'available') player.agentTrack = null
   if (publicWeb && location.pathname === '/' && location.search) {
     const url = new URL(location.href)
     if (url.searchParams.get('view') === '1' || url.searchParams.get('play') === '1') {
@@ -346,8 +353,10 @@ onMounted(() => {
     const source = params.get('s')
     const trackId = params.get('t')
     const playNow = params.get('play') === '1'
-    if (source && trackId && (playNow || params.get('view') === '1'))
+    if (source && trackId && (playNow || params.get('view') === '1')) {
+      showLinkedTrack.value = true
       void player.openAgentTrack(source, trackId, playNow)
+    }
   }
   void load()
   if (props.desktop) void personal.load()
@@ -467,12 +476,25 @@ onUnmounted(() => {
         />
         <DesktopDiagnostics v-if="mode === 'diagnostics'" @back="openAuxiliary('mine')" />
         <section v-if="mode === 'home'" class="hero">
-          <div v-if="catalogTrack" class="catalog-detail">
-            <small>{{ catalogTrack.source_name }} · {{ time(catalogTrack.duration) }}</small>
-            <h1>{{ catalogTrack.title }}</h1>
-            <p>{{ catalogTrack.artist }}</p>
-            <p v-if="catalogTrack.album">{{ catalogTrack.album }}</p>
-            <button class="outline" @click="home">返回发现</button>
+          <div v-if="linkedTrack" class="catalog-detail">
+            <small>{{ linkedTrack.source_name }} · {{ time(linkedTrack.duration) }}</small>
+            <h1>{{ linkedTrack.title }}</h1>
+            <p>{{ [linkedTrack.artist, linkedTrack.album].filter(Boolean).join(' · ') }}</p>
+            <button
+              v-if="linkedTrack.playback === 'available'"
+              class="primary"
+              :disabled="player.loading"
+              @click="player.toggle()"
+            >
+              <LoaderCircle v-if="player.loading" class="spin" :size="16" />
+              <Pause v-else-if="player.playing" :size="16" fill="currentColor" />
+              <Play v-else :size="16" fill="currentColor" />
+              {{ linkedPlayLabel }}
+            </button>
+            <template v-else>
+              <p>这首歌目前只有曲目信息，暂无可播放的录音</p>
+              <button class="outline" @click="home">返回发现</button>
+            </template>
           </div>
           <div v-else>
             <small>● EVERYDAY, A NEW SOUND</small>
@@ -794,6 +816,22 @@ onUnmounted(() => {
   height: 100%;
   overflow: auto;
   overflow-wrap: anywhere;
+}
+.catalog-detail h1,
+.catalog-detail p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.catalog-detail h1 {
+  font-size: clamp(22px, 3vw, 30px);
+  line-height: 1.3;
+}
+.catalog-detail .primary {
+  min-height: 44px;
+  padding: 0 20px;
+  font-size: 15px;
 }
 .catalog-detail small,
 .catalog-detail p {

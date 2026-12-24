@@ -6,11 +6,12 @@
 
 - 添加远程 MCP 服务，选择 Streamable HTTP，地址填写 `https://music-share.bot.cd/mcp`，听见服务支持免注册访客访问
 - 从 `https://music-share.bot.cd/agents/tingjian-music.zip` 下载并解压插件包，从解压目录运行 `codex plugin marketplace add ./tingjian-music`，在桌面端的插件目录选择「DataShare 听见音乐」并安装。使用自定义 MCP 的 ChatGPT 工作区可在插件设置中登记远程地址，再从有权限的会话调用
-- 随机选歌调用 `recommend_songs`，只传 `{"limit":10}`。搜索、推荐和补选共用「发现音乐」的音源和验证条件，按请求实时读取主库，并合并本地录音。随机选曲优先抽取能在对话内播放的录音，再从已验证曲目中随机补齐
+- 随机选歌调用 `recommend_songs`，只传 `{"limit":10}`，从可播放的录音中去重抽选，数量不足时直接返回实际数量
 - 按歌手或场景选曲时，Agent 先调用 `recommend_songs`。首轮数量不足时，同一工具接收 `follow_up` 中的原条件与 1 至 6 个相关 `extra_keywords`，后端合并去重后返回一次最终结果
 - Agent 的 `search_songs` 默认只从核验通过的可播放曲库返回结果。明确查询曲目信息时可传 `include_unverified=true`，未核验条目仅用于文字展示
 - 搜索与推荐默认在对话内返回播放器卡片，展开方式由客户端提供。首次添加连接后，在当前客户端重载 MCP 服务，工具可用时继续原请求。客户端在下一条消息才加载工具时，在原对话回复「继续」
-- `playback=available` 的录音支持在卡片内播放，点击「在听见中打开」后进入主页并尝试自动播放，浏览器要求手动确认时点「继续播放」。`playback=catalog` 的主库记录支持在听见主页查看曲目信息
+- 播放器只接收 `playback=available` 的录音，点击「在听见中打开」后进入主页并尝试自动播放，浏览器要求手动确认时点首页的「继续播放」
+- 旧链接中的 `playback=catalog` 表示主库已核验曲目，但当前缺少播放器可用的录音，打开链接可以查看详情
 - 网页接入说明位于 `/SKILL.md`。浏览型助手可通过 `GET /api/agent/search?query=关键词` 或 `GET /api/agent/recommend?scene=工作` 获取同样的曲目数据与听见单曲链接
 - 搜索「星条旗永不落」并打开播放器，可用 1909 年的馆藏公版录音核对点击起播、暂停和进度拖动
 
@@ -40,7 +41,7 @@ install -m 0644 "$media_dir/player.html.new" "$media_dir/player.html"
 
 ## 试听清单
 
-主库验证通过的歌曲会自动进入 Agent 查询结果。卡片通过音源和歌曲 ID 关联已挂载的录音，包含主库验证时实际命中的音源。独立录音使用曲名、歌手、版本和时长匹配，同一录音在列表中只显示一次
+Agent 与「发现音乐」共用主库的音源和验证条件，通过音源和歌曲 ID 关联已挂载的录音，包含验证时实际命中的音源。独立录音使用曲名、歌手、版本和时长匹配，同一录音在列表中只显示一次。默认搜索、推荐和重新打开歌单均在分页和计数前过滤缺失、损坏或尚未关联录音的曲目
 
 在媒体目录放置 `manifest.json` 和经核验可公开播放的本地音频。清单是 JSON 数组，每条包含 `source`、`source_track_id`、`title`、`artist`、`duration`、`file`、`rights`、`credit` 和 `reference`，可加入 `album` 和 `tags`。将独立收录的试听文件设为 `source=library`，`duration` 使用秒，`reference` 记录授权依据。服务启动时核验音频格式及实际时长，推荐时使用 `tags` 匹配场景和曲风
 

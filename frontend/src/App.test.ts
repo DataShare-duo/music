@@ -523,8 +523,23 @@ it('opens an Agent track in the homepage player and offers a click when autoplay
   expect(footer.querySelector('audio')?.getAttribute('src')).toBe('/mcp-media/library/demo')
   const resume = footer.querySelector<HTMLButtonElement>('.player-message button')!
   expect(resume.textContent).toBe('继续播放')
-  resume.click()
+  const audio = footer.querySelector('audio')!
+  audio.dispatchEvent(new Event('waiting'))
+  await nextTick()
+  const hero = root.querySelector('.catalog-detail')!
+  expect(hero.querySelector('h1')?.textContent).toBe('试听曲目')
+  const start = hero.querySelector<HTMLButtonElement>('button.primary')!
+  expect(start.textContent?.trim()).toBe('继续播放')
+  expect(start.disabled).toBe(false)
+  start.click()
   expect(play).toHaveBeenCalledTimes(2)
+  audio.dispatchEvent(new Event('playing'))
+  await nextTick()
+  expect(start.textContent?.trim()).toBe('暂停播放')
+  expect(footer.querySelector('.player-message')).toBeNull()
+  vi.mocked(HTMLMediaElement.prototype.pause).mockClear()
+  start.click()
+  expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled()
   expect(vi.mocked(api).mock.calls.filter(([path]) => path === request)).toHaveLength(1)
 })
 
@@ -556,6 +571,8 @@ it('opens a verified catalog entry with its metadata and returns to discovery', 
   expect(details.querySelector('h1')?.textContent).toBe('测试合唱')
   expect(details.textContent).toContain('主唱、合作者')
   expect(details.textContent).toContain('酷我音乐')
+  expect(details.textContent).toContain('暂无可播放的录音')
+  expect(details.querySelector('.primary')).toBeNull()
   expect(play).not.toHaveBeenCalled()
   details.querySelector('button')!.click()
   await rendered()

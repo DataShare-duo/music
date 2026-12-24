@@ -68,7 +68,7 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
             "收到 follow_up 时，用其中的原始条件和自行拟定的 1 至 6 个相关 extra_keywords "
             "再调用一次 recommend_songs，直接交付合并结果中的播放器卡片和实际数量。"
             "follow_up 为空时交付实际数量并结束。查找具体歌曲时用 search_songs。"
-            "available 支持卡片播放，catalog 是发现音乐已验证的曲目，可在听见查看。"
+            "只统计 playback=available 的歌曲。随机选歌不足时直接返回可播放的实际数量。"
             "播放和打开网页由用户点击，纯文本客户端可展示听见链接。"
         ),
         website_url=catalog.origin,
@@ -97,7 +97,7 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
     @server.tool(
         title="推荐歌曲",
         description=(
-            "从发现音乐的已验证曲库和本地录音中选歌。随机选 10 首只传 limit=10，省略场景、曲风和歌手。"
+            "只返回卡片和听见网页都有音频的歌曲。随机选 10 首只传 limit=10，省略场景、曲风和歌手。"
             "用户要找指定歌手的若干首歌并显示播放器时，传入 artist 和 limit。"
             "首轮只传原始条件，例如 scene=工作。结果有 follow_up 时，沿用其中的参数并提供 "
             "extra_keywords，再调用一次获得去重合并后的播放器。最终结果按实际数量交付。"
@@ -120,7 +120,7 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
 
     @server.tool(
         title="打开听见播放器",
-        description="仅在用户明确要求重新打开或指定曲目组单时，用已有曲目 ID 显示播放器卡片。",
+        description="重新打开或指定曲目组单时，用已有曲目 ID 显示播放器，只保留有可播放录音的歌曲。",
         annotations=READ_ONLY,
         meta=PLAYER_META,
     )
@@ -128,11 +128,16 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         tracks: Annotated[list[TrackKey], Field(min_length=1, max_length=20)],
     ) -> types.CallToolResult:
         songs = await catalog.lookup(tracks)
+        message = ""
+        if not songs:
+            message = NO_PLAYABLE_TRACKS
+        elif len(songs) < len({track.key for track in tracks}):
+            message = f"已选曲目中有 {len(songs)} 首可播放"
         return result(
             AgentResults(
                 items=songs,
                 status="ready" if songs else "empty",
-                message="" if songs else NO_PLAYABLE_TRACKS,
+                message=message,
             )
         )
 

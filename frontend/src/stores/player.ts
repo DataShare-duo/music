@@ -110,7 +110,8 @@ export const usePlayer = defineStore('player', () => {
     listen('durationchange', updateMedia)
     listen('progress', updateMedia)
     listen('waiting', () => {
-      if ((session.value || agentTrack.value) && !failed.value) loading.value = true
+      if ((session.value || agentTrack.value) && !failed.value && !needsGesture.value)
+        loading.value = true
     })
     listen('ended', () => {
       playing.value = false
