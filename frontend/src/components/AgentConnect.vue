@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { Bot, Copy } from 'lucide-vue-next'
 
 const instruction =
-  '按 https://music-share.bot.cd/SKILL.md 帮我接入听见音乐，推荐 10 首适合工作时听的可播放歌曲，在对话内显示播放器后结束'
+  '用听见音乐推荐 10 首适合工作时听的可播放歌曲，在对话内直接显示播放器卡片，尚未接入时按 https://music-share.bot.cd/SKILL.md 接入'
 const title = ref<HTMLHeadingElement>()
 const copyField = ref<HTMLTextAreaElement>()
 const feedback = ref('')

@@ -153,9 +153,14 @@ async def verify_remote_tools(client):
     player_uri = entries[2]["_meta"]["ui"]["resourceUri"]
     assert all(entry["_meta"]["ui"]["resourceUri"] == player_uri for entry in entries)
     assert all(entry["_meta"]["openai/outputTemplate"] == player_uri for entry in entries)
+    assert all(entry["_meta"]["openai/ui"]["preferredModelDisplayMode"] == "inline" for entry in entries)
     resource = (await rpc(client, "resources/read", {"uri": player_uri}))["contents"][0]
     assert resource["mimeType"] == "text/html;profile=mcp-app"
     assert resource["_meta"]["ui"]["csp"]["resourceDomains"] == [ORIGIN]
+    assert resource["_meta"]["openai/ui"] == {
+        "availableDisplayModes": ["inline", "fullscreen"],
+        "preferredDisplayMode": "inline",
+    }
     assert "听见播放器" in resource["text"]
 
     suggestions = await tool(client, "recommend_songs")

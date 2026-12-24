@@ -4,16 +4,17 @@ description: 通过听见音乐搜索歌曲、按场景或歌手推荐可播放�
 compatibility: 需要联网，支持远程 MCP 或通过公开网址读取结果
 metadata:
   author: DataShare
-  version: "1.0.1"
+  version: "1.0.2"
 ---
 
 # 听见音乐
 
 ## 首次接入
 
-- 已经能调用听见工具时，直接调用对应的搜索或推荐工具
-- 用户明确要求接入时，使用当前助手自带的远程服务配置，添加 `tingjian-music`，地址为 `https://music-share.bot.cd/mcp`，传输方式为 Streamable HTTP，免登录。在有终端权限的 Codex 中可用 `codex mcp add tingjian-music --url https://music-share.bot.cd/mcp`
-- 当前会话无法调用听见工具时，可用 HTTP 读取结果并把链接交给用户点击。推荐读取 `https://music-share.bot.cd/api/agent/recommend`，可带 `scene`、`genre`、`artist` 和 `limit`。搜索读取 `https://music-share.bot.cd/api/agent/search`，用 `query` 传入关键词
+- 当前会话已提供听见的 `search_songs` 或 `recommend_songs` 时，直接调用对应工具
+- 尚未启用且用户要求接入时，通过客户端添加远程服务 `tingjian-music`，地址为 `https://music-share.bot.cd/mcp`，传输方式为 Streamable HTTP，免登录。在有终端权限的 Codex 中可用 `codex mcp add tingjian-music --url https://music-share.bot.cd/mcp`
+- 刚注册或已经启用，但当前轮还未加载听见工具时，先由客户端刷新 MCP 服务。工具仍未出现时，把需要重发的找歌或推荐请求整理成一句话交给用户，在新对话中直接发这句话。例如「用听见音乐推荐 10 首适合工作时听的可播放歌曲，在对话内显示播放器卡片」
+- 用户选择网页结果，或客户端只支持纯文本且用户未要求对话内播放器时，可用 HTTP 读取结果并提供链接。推荐读取 `https://music-share.bot.cd/api/agent/recommend`，可带 `scene`、`genre`、`artist` 和 `limit`。搜索读取 `https://music-share.bot.cd/api/agent/search`，用 `query` 传入关键词
 
 ## 找歌与试听
 

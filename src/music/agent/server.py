@@ -19,7 +19,11 @@ from music.agent.catalog import (
 )
 
 PLAYER_URI = "ui://tingjian/player.html"
-PLAYER_META = {"ui": {"resourceUri": PLAYER_URI}, "openai/outputTemplate": PLAYER_URI}
+PLAYER_META = {
+    "ui": {"resourceUri": PLAYER_URI},
+    "openai/outputTemplate": PLAYER_URI,
+    "openai/ui": {"preferredModelDisplayMode": "inline"},
+}
 READ_ONLY = types.ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 
 
@@ -104,6 +108,10 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
                 "csp": {"resourceDomains": [catalog.origin]},
             },
             "openai/widgetCSP": {"connect_domains": [], "resource_domains": [catalog.origin]},
+            "openai/ui": {
+                "availableDisplayModes": ["inline", "fullscreen"],
+                "preferredDisplayMode": "inline",
+            },
         },
     )
     def player() -> str:
