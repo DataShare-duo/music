@@ -49,15 +49,20 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         "tingjian-music",
         title="听见音乐",
         instructions=(
-            "搜索和推荐工具已经返回播放器卡片。拿到结果后直接结束本次请求，"
-            "把播放和打开网页交给用户点击。纯文本客户端可展示结果中的听见链接。"
+            "推荐、挑歌和按场景选曲直接调用一次 recommend_songs，"
+            "例如工作时听的音乐用 scene=工作。查找具体歌曲或歌手才调用 search_songs。"
+            "工具结果已附播放器卡片，交付实际返回的曲目和数量后结束。"
+            "播放和打开网页由用户点击，纯文本客户端可展示听见链接。"
         ),
         website_url=catalog.origin,
     )
 
     @server.tool(
         title="搜索歌曲",
-        description="按歌名、歌手或关键词搜索，结果已附播放器卡片和听见链接。",
+        description=(
+            "按明确的歌名、歌手或关键词查找歌曲，结果已附播放器卡片和听见链接。"
+            "按场景或曲风推荐歌曲请用 recommend_songs。"
+        ),
         annotations=READ_ONLY,
         meta=PLAYER_META,
     )
@@ -71,8 +76,9 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
     @server.tool(
         title="推荐歌曲",
         description=(
-            "按当次对话的场景、曲风或歌手推荐已核验可播放的曲目，结果已附播放器卡片。"
-            "默认 10 首，候选不足时返回实际数量。收到结果后直接向用户交付。"
+            "用户让听见推荐、挑歌或找适合某场景听的音乐时直接调用本工具一次。"
+            "例如工作时听的歌曲传 scene=工作。默认最多返回 10 首已核验可播放的歌曲，并附播放器卡片。"
+            "候选不足或为零时按实际数量交付，收到结果后结束。"
         ),
         annotations=READ_ONLY,
         meta=PLAYER_META,

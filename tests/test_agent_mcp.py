@@ -143,12 +143,15 @@ async def verify_remote_tools(client):
         },
     )
     assert handshake["serverInfo"]["name"] == "tingjian-music"
+    assert "直接调用一次 recommend_songs" in handshake["instructions"]
     entries = (await rpc(client, "tools/list"))["tools"]
     assert [entry["name"] for entry in entries] == [
         "search_songs",
         "recommend_songs",
         "show_player",
     ]
+    assert "推荐歌曲请用 recommend_songs" in entries[0]["description"]
+    assert "候选不足或为零时按实际数量" in entries[1]["description"]
     assert entries[1]["inputSchema"]["properties"]["limit"]["default"] == 10
     player_uri = entries[2]["_meta"]["ui"]["resourceUri"]
     assert all(entry["_meta"]["ui"]["resourceUri"] == player_uri for entry in entries)
