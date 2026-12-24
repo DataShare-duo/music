@@ -24,8 +24,9 @@ export interface AgentTrack {
   title: string
   artist: string
   album: string
+  duration: number
   source_name: string
-  playback: 'available' | 'unavailable'
+  playback: 'available' | 'catalog' | 'unavailable'
 }
 export interface SongList {
   items: Song[]

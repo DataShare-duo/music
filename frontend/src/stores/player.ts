@@ -223,7 +223,7 @@ export const usePlayer = defineStore('player', () => {
     playErrorCode = ''
   }
 
-  async function openAgentTrack(source: string, trackId: string) {
+  async function openAgentTrack(source: string, trackId: string, playNow = true) {
     if (!publicWeb || !audio) return
     pendingSelection?.abort()
     cancelContinuation()
@@ -239,14 +239,18 @@ export const usePlayer = defineStore('player', () => {
       const track = await api<AgentTrack>(`/agent/track?${query}`, { signal: selection.signal })
       if (token !== generation || !audio) return
       agentTrack.value = track
-      if (track.playback === 'available') {
-        const s = encodeURIComponent(track.source)
-        const t = encodeURIComponent(track.source_track_id)
-        audio.src = `/mcp-media/${s}/${t}`
-        await tryPlay(token)
-      } else {
+      if (track.playback !== 'available') {
         loading.value = false
-        message.value = '这首歌曲暂无可播放的音频'
+        message.value = track.playback === 'catalog' ? '' : '这首歌曲暂无可播放的音频'
+        return
+      }
+      const s = encodeURIComponent(track.source)
+      const t = encodeURIComponent(track.source_track_id)
+      audio.src = `/mcp-media/${s}/${t}`
+      if (playNow) await tryPlay(token)
+      else {
+        loading.value = false
+        message.value = ''
       }
     } catch (error) {
       if (token !== generation) return

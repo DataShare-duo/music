@@ -10,6 +10,6 @@
     "shortDescription": "搜索、推荐和试听歌曲",
     "developerName": "DataShare",
     "websiteURL": "https://music-share.bot.cd/agent",
-    "defaultPrompt": ["推荐 10 首适合工作时听的歌", "搜索星条旗永不落，打开听见播放器"]
+    "defaultPrompt": ["随机选 10 首歌，直接在这段对话里显示播放器", "搜索星条旗永不落，打开听见播放器"]
   }
 }

@@ -481,7 +481,7 @@ it('opens Agent setup with one copyable instruction', async () => {
   expect(root.querySelector('#agent-title')?.previousElementSibling?.tagName).toBe('svg')
   expect(root.textContent).not.toContain('连接 MCP')
   expect(root.querySelector<HTMLTextAreaElement>('#agent-instruction')?.value).toBe(
-    '请按 https://music-share.bot.cd/SKILL.md 帮我接入，接好后找最多 10 首周杰伦的歌，把播放器直接显示在这段对话里',
+    '请按 https://music-share.bot.cd/SKILL.md 帮我接入听见音乐，接好后随机选 10 首歌，直接在这段对话里显示播放器',
   )
   expect(root.querySelector('.agent-page details')).toBeNull()
   expect(root.textContent).not.toContain('其他接入方式')
@@ -526,6 +526,41 @@ it('opens an Agent track in the homepage player and offers a click when autoplay
   resume.click()
   expect(play).toHaveBeenCalledTimes(2)
   expect(vi.mocked(api).mock.calls.filter(([path]) => path === request)).toHaveLength(1)
+})
+
+it('opens a verified catalog entry with its metadata and returns to discovery', async () => {
+  app.unmount()
+  history.replaceState(null, '', '/?view=1&s=kuwo&t=duet')
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === '/agent/track?s=kuwo&t=duet') {
+      return {
+        ...track,
+        title: '测试合唱',
+        artist: '主唱、合作者',
+        source: 'kuwo',
+        source_track_id: 'duet',
+        source_name: '酷我音乐',
+        playback: 'catalog',
+      }
+    }
+    if (path === '/account/auth/session') return { email: null }
+    return list
+  })
+  app = createApp(App, { desktop: true, cloud: true }).use(createPinia())
+  app.mount(root)
+  await rendered()
+
+  const details = root.querySelector('.catalog-detail')!
+  expect(details.querySelector('h1')?.textContent).toBe('测试合唱')
+  expect(details.textContent).toContain('主唱、合作者')
+  expect(details.textContent).toContain('酷我音乐')
+  expect(play).not.toHaveBeenCalled()
+  details.querySelector('button')!.click()
+  await rendered()
+  expect(location.search).toBe('')
+  expect(root.querySelector('.catalog-detail')).toBeNull()
 })
 
 it('waits for the server retry interval on Web search and then renders results', async () => {

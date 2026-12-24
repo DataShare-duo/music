@@ -90,6 +90,9 @@ if (props.desktop) {
   )
 }
 const browsing = computed(() => mode.value === 'home' || mode.value === 'search')
+const catalogTrack = computed(() =>
+  player.agentTrack?.playback === 'catalog' ? player.agentTrack : null,
+)
 const searchHint = props.desktop ? '聚合搜索各音乐来源' : '选择音乐来源，找到你想听的版本'
 const searchBackoff = computed(
   () => mode.value === 'search' && !!searched.value && searchRetryMessage.value,
@@ -267,6 +270,14 @@ function search(q = query.value) {
   void load()
 }
 function home() {
+  if (catalogTrack.value) player.agentTrack = null
+  if (publicWeb && location.pathname === '/' && location.search) {
+    const url = new URL(location.href)
+    if (url.searchParams.get('view') === '1' || url.searchParams.get('play') === '1') {
+      for (const key of ['view', 'play', 's', 't']) url.searchParams.delete(key)
+      history.replaceState(history.state, '', url)
+    }
+  }
   mode.value = 'home'
   query.value = ''
   searched.value = ''
@@ -334,7 +345,9 @@ onMounted(() => {
     const params = new URLSearchParams(location.search)
     const source = params.get('s')
     const trackId = params.get('t')
-    if (params.get('play') === '1' && source && trackId) void player.openAgentTrack(source, trackId)
+    const playNow = params.get('play') === '1'
+    if (source && trackId && (playNow || params.get('view') === '1'))
+      void player.openAgentTrack(source, trackId, playNow)
   }
   void load()
   if (props.desktop) void personal.load()
@@ -454,7 +467,14 @@ onUnmounted(() => {
         />
         <DesktopDiagnostics v-if="mode === 'diagnostics'" @back="openAuxiliary('mine')" />
         <section v-if="mode === 'home'" class="hero">
-          <div>
+          <div v-if="catalogTrack" class="catalog-detail">
+            <small>{{ catalogTrack.source_name }} · {{ time(catalogTrack.duration) }}</small>
+            <h1>{{ catalogTrack.title }}</h1>
+            <p>{{ catalogTrack.artist }}</p>
+            <p v-if="catalogTrack.album">{{ catalogTrack.album }}</p>
+            <button class="outline" @click="home">返回发现</button>
+          </div>
+          <div v-else>
             <small>● EVERYDAY, A NEW SOUND</small>
             <h1>把生活，<br />调到喜欢的频率<span>。</span></h1>
             <p>
@@ -769,6 +789,26 @@ onUnmounted(() => {
   </div>
 </template>
 <style scoped>
+.hero .catalog-detail {
+  width: 52%;
+  height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.catalog-detail small,
+.catalog-detail p {
+  color: #425f50;
+  font-size: 0.875rem;
+  letter-spacing: normal;
+}
+.catalog-detail p {
+  margin-bottom: 0.4rem;
+}
+@media (max-width: 580px) {
+  .hero .catalog-detail {
+    width: 80%;
+  }
+}
 .side-avatar {
   width: 22px;
   height: 22px;

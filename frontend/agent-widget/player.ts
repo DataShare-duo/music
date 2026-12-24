@@ -7,7 +7,7 @@ type Track = {
   source_track_id: string
   source_name: string
   web_url: string
-  playback: 'available' | 'unavailable'
+  playback: 'available' | 'catalog' | 'unavailable'
 }
 
 const audio = document.querySelector<HTMLAudioElement>('#audio')!
@@ -45,8 +45,9 @@ function render(tracks: Track[], message: string) {
   audio.hidden = true
   list.replaceChildren()
   for (const track of tracks) {
+    const inline = track.playback === 'available'
     if (
-      track.playback !== 'available' ||
+      (!inline && track.playback !== 'catalog') ||
       !/^[a-z]+$/.test(track.source) ||
       !/^[A-Za-z0-9_-]{1,100}$/.test(track.source_track_id)
     )
@@ -58,11 +59,17 @@ function render(tracks: Track[], message: string) {
       continue
     }
     if (!['https:', 'http:'].includes(web.protocol)) continue
-    if (web.pathname === '/listen') {
+    if (inline && web.pathname === '/listen') {
       web.pathname = '/'
       web.searchParams.set('play', '1')
     }
-    if (web.pathname !== '/' || web.searchParams.get('play') !== '1') continue
+    if (
+      web.pathname !== '/' ||
+      web.searchParams.get(inline ? 'play' : 'view') !== '1' ||
+      web.searchParams.get('s') !== track.source ||
+      web.searchParams.get('t') !== track.source_track_id
+    )
+      continue
 
     const row = document.createElement('li')
     const label = document.createElement('div')
@@ -73,12 +80,14 @@ function render(tracks: Track[], message: string) {
     )
     const actions = document.createElement('div')
     actions.className = 'actions'
-    const button = text('button', '播放')
-    button.type = 'button'
-    button.setAttribute('aria-label', `播放 ${track.title}`)
-    button.addEventListener('click', () => void play(track, web))
-    actions.append(button)
-    const link = text('a', '在听见中打开')
+    if (inline) {
+      const button = text('button', '播放')
+      button.type = 'button'
+      button.setAttribute('aria-label', `播放 ${track.title}`)
+      button.addEventListener('click', () => void play(track, web))
+      actions.append(button)
+    }
+    const link = text('a', inline ? '在听见中打开' : '在听见中查看')
     link.href = web.href
     link.target = '_blank'
     link.rel = 'noopener noreferrer'

@@ -55,26 +55,24 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
         extra_keywords: Annotated[ExtraKeywords | None, Query()] = None,
     ):
         filters = RecommendationFilters(scene=scene, genre=genre, artist=artist, limit=limit)
-        return catalog.recommend(filters, extra_keywords)
+        return await catalog.recommend(filters, extra_keywords)
 
     @router.get("/api/agent/track", response_model=AgentSong)
     async def track(s: Source, t: TrackID):
-        songs = await catalog.lookup([TrackKey(source=s, source_track_id=t)])
-        if not songs:
+        song, _ = await catalog.track(TrackKey(source=s, source_track_id=t))
+        if not song:
             raise AppError("song_not_found", "这首歌曲暂未找到", 404)
-        return songs[0]
+        return song
 
     @router.get("/listen", response_class=HTMLResponse)
     async def listen(s: Source, t: TrackID):
-        songs = await catalog.lookup([TrackKey(source=s, source_track_id=t)])
-        if songs:
-            song = songs[0]
+        song, audio = await catalog.track(TrackKey(source=s, source_track_id=t))
+        if song:
             title = escape(song.title)
             details = f"<p>{escape(song.artist)} · {escape(song.source_name)}</p>"
         else:
             title, details = "这首歌曲暂未找到", ""
-        audio = catalog.playable_audio((s, t))
-        if songs and audio:
+        if audio:
             caption = escape(f"{audio.entry.rights} · {audio.entry.credit}")
             body = (
                 f'<audio controls preload="none" src="/mcp-media/{s}/{t}" '
@@ -88,7 +86,7 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · 听见</title><style>{LISTEN_STYLE}</style></head>
 <body><main><a href="/">听见音乐</a><h1>{title}</h1>{details}{body}</main></body></html>""",
-            status_code=200 if songs else 404,
+            status_code=200 if song else 404,
             headers={
                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
                 "media-src 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -97,7 +95,7 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
 
     @router.api_route("/mcp-media/{source}/{track_id}", methods=["GET", "HEAD"])
     async def media(source: Source, track_id: TrackID):
-        audio = catalog.playable_audio((source, track_id))
+        _, audio = await catalog.track(TrackKey(source=source, source_track_id=track_id))
         if not audio:
             raise AppError("media_unavailable", "当前暂无网页试听", 404)
         return FileResponse(

@@ -32,11 +32,16 @@ READ_ONLY = types.ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 
 
 def result(data: AgentResults) -> types.CallToolResult:
-    lines = [
-        f"{' '.join(song.title.split())} · {' '.join(song.artist.split())} · {song.source_name} — "
-        + (f"[在听见中打开]({song.web_url})" if song.playback == "available" else "暂无可播放音频")
-        for song in data.items
-    ]
+    lines = []
+    for song in data.items:
+        title = " ".join(song.title.split())
+        artist = " ".join(song.artist.split())
+        action = "暂无可播放音频"
+        if song.playback == "available":
+            action = f"[在听见中打开]({song.web_url})"
+        elif song.playback == "catalog":
+            action = f"[在听见中查看]({song.web_url})"
+        lines.append(f"{title} · {artist} · {song.source_name} — {action}")
     if data.message:
         lines.append(data.message)
     if isinstance(data, AgentRecommendation) and data.follow_up is not None:
@@ -58,11 +63,12 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         "tingjian-music",
         title="听见音乐",
         instructions=(
-            "按场景或歌手挑歌并显示播放器时调用 recommend_songs。"
+            "随机选歌或按场景、歌手挑歌时调用 recommend_songs。随机选 10 首只传 limit=10。"
             "例如想听某位歌手的 10 首歌，传入 artist=歌手名、limit=10。"
             "收到 follow_up 时，用其中的原始条件和自行拟定的 1 至 6 个相关 extra_keywords "
             "再调用一次 recommend_songs，直接交付合并结果中的播放器卡片和实际数量。"
-            "follow_up 为空时交付实际数量并结束。查找具体歌曲时用 search_songs，默认只查可播放曲库。"
+            "follow_up 为空时交付实际数量并结束。查找具体歌曲时用 search_songs。"
+            "available 支持卡片播放，catalog 是发现音乐已验证的曲目，可在听见查看。"
             "播放和打开网页由用户点击，纯文本客户端可展示听见链接。"
         ),
         website_url=catalog.origin,
@@ -91,7 +97,7 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
     @server.tool(
         title="推荐歌曲",
         description=(
-            "按场景、曲风或歌手挑选已核验可播放的歌曲，默认最多 10 首。"
+            "从发现音乐的已验证曲库和本地录音中选歌。随机选 10 首只传 limit=10，省略场景、曲风和歌手。"
             "用户要找指定歌手的若干首歌并显示播放器时，传入 artist 和 limit。"
             "首轮只传原始条件，例如 scene=工作。结果有 follow_up 时，沿用其中的参数并提供 "
             "extra_keywords，再调用一次获得去重合并后的播放器。最终结果按实际数量交付。"
@@ -110,7 +116,7 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         ] = None,
     ) -> types.CallToolResult:
         filters = RecommendationFilters(scene=scene, genre=genre, artist=artist, limit=limit)
-        return result(catalog.recommend(filters, extra_keywords))
+        return result(await catalog.recommend(filters, extra_keywords))
 
     @server.tool(
         title="打开听见播放器",
@@ -121,7 +127,7 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
     async def show_player(
         tracks: Annotated[list[TrackKey], Field(min_length=1, max_length=20)],
     ) -> types.CallToolResult:
-        songs = await catalog.lookup(tracks, playable_only=True)
+        songs = await catalog.lookup(tracks)
         return result(
             AgentResults(
                 items=songs,

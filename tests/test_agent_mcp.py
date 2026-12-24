@@ -170,15 +170,21 @@ async def verify_remote_tools(client):
     assert "听见播放器" in resource["text"]
 
     suggestions = await tool(client, "recommend_songs")
-    assert suggestions["status"] == "partial"
-    assert [row["source_track_id"] for row in suggestions["items"]] == ["demo"]
+    assert suggestions["status"] == "ready"
+    assert len(suggestions["items"]) == 10
+    assert len({row["source_track_id"] for row in suggestions["items"]}) == 10
+    assert sum(row["playback"] == "catalog" for row in suggestions["items"]) == 9
+    assert sum(row["playback"] == "available" for row in suggestions["items"]) == 1
     assert suggestions["retry_after_sec"] == 0
-    assert suggestions["follow_up"] == {"scene": "", "genre": "", "artist": "", "limit": 10}
+    assert suggestions["follow_up"] is None
     browser_suggestions = await client.get("/api/agent/recommend")
     assert browser_suggestions.status_code == 200
-    assert browser_suggestions.json() == suggestions
+    browser_items = browser_suggestions.json()["items"]
+    assert len(browser_items) == len(suggestions["items"])
+    assert {row["playback"] for row in browser_items} == {"available", "catalog"}
     work = await tool(client, "recommend_songs", scene="工作", artist="测试歌手")
-    assert work["items"] == suggestions["items"]
+    assert work["items"] == [row for row in suggestions["items"] if row["playback"] == "available"]
+    assert work["follow_up"] == {"scene": "工作", "genre": "", "artist": "测试歌手", "limit": 10}
     unmatched = await tool(client, "recommend_songs", genre="不存在的曲风")
     assert unmatched["status"] == "partial" and unmatched["items"] == []
     unmatched = await tool(
@@ -280,7 +286,7 @@ async def test_agent_playable_search_filters_before_pagination(tmp_path, monkeyp
         for index in range(21)
     ]
     async with system(tmp_path, extra_media) as (client, service, _):
-        metadata_search = AsyncMock(side_effect=AssertionError("The player uses the local catalog"))
+        metadata_search = AsyncMock(side_effect=AssertionError("Verified searches use the catalog"))
         monkeypatch.setattr(service, "search", metadata_search)
 
         initial = await tool(client, "search_songs", query="测试歌手")
@@ -289,7 +295,11 @@ async def test_agent_playable_search_filters_before_pagination(tmp_path, monkeyp
         assert initial["items"][-1]["source_track_id"] == "piano-18"
         second = await client.get("/api/agent/search", params={"query": "测试歌手", "page": 2})
         assert second.status_code == 200
-        assert [row["source_track_id"] for row in second.json()["items"]] == ["piano-19", "piano-20"]
+        assert [row["source_track_id"] for row in second.json()["items"]] == [
+            "piano-19",
+            "piano-20",
+            *(f"home-{index}" for index in range(12)),
+        ]
         assert second.json()["has_more"] is False
 
         empty = await tool(client, "search_songs", query="周杰伦")
@@ -301,6 +311,123 @@ async def test_agent_playable_search_filters_before_pagination(tmp_path, monkeyp
         )
         assert final["status"] == "empty" and final["items"] == [] and final["follow_up"] is None
         metadata_search.assert_not_awaited()
+
+
+async def test_verified_catalog_updates_reach_search_recommendation_and_player(tmp_path):
+    async with system(tmp_path) as (client, service, _):
+        ids = await service.upsert_tracks(
+            [
+                Track("kuwo", "duet", "测试合唱", "主唱、合作者", album="精选合集", duration=79),
+                Track("kuwo", "no-duration", "测试片段", "主唱"),
+                Track("kuwo", "disabled", "测试旧来源", "主唱"),
+                Track("kuwo", "unverified", "测试待验证", "主唱"),
+            ],
+            recommended=False,
+            verify=False,
+        )
+        async with service.db.sessions() as db:
+            await db.execute(
+                update(Song)
+                .where(Song.id.in_(ids[:3]))
+                .values(
+                    verification_state="available",
+                    verified_track={"source": "kuwo"},
+                    audio_duration=80,
+                )
+            )
+            await db.execute(update(Song).where(Song.id == ids[1]).values(audio_duration=0))
+            await db.execute(
+                update(Song).where(Song.id == ids[2]).values(verified_track={"source": "qq"})
+            )
+            await db.commit()
+
+        first = await tool(client, "recommend_songs", artist="主唱", limit=10)
+        final = await tool(
+            client, "recommend_songs", **first["follow_up"], extra_keywords=["精选", "试听"]
+        )
+        assert final["items"] == first["items"] and final["follow_up"] is None
+        assert len(final["items"]) == 1
+        song = final["items"][0]
+        assert song["source_track_id"] == "duet" and song["duration"] == 80
+        assert song["playback"] == "catalog" and "audio_url" not in song
+        assert song["web_url"] == ORIGIN + "/?view=1&s=kuwo&t=duet"
+        assert (await tool(client, "search_songs", query="主唱 精选"))["items"] == [song]
+        assert (await tool(client, "search_songs", query="主唱", source="netease"))["items"] == []
+        assert (await client.get("/api/agent/track?s=kuwo&t=duet")).json() == song
+        keys = [{"source": "kuwo", "source_track_id": "duet"}]
+        assert (await tool(client, "show_player", tracks=keys))["items"] == [song]
+        assert (await client.get("/mcp-media/kuwo/duet")).status_code == 404
+
+        async with service.db.sessions() as db:
+            await db.execute(
+                update(Song).where(Song.id == ids[0]).values(verification_state="unavailable")
+            )
+            await db.commit()
+        assert (await tool(client, "show_player", tracks=keys))["items"] == []
+        assert (await tool(client, "search_songs", query="主唱"))["items"] == []
+        withdrawn = await client.get("/api/agent/track?s=kuwo&t=duet")
+        assert withdrawn.json()["playback"] == "unavailable"
+
+
+async def test_matching_recording_is_shared_across_source_ids_without_duplicate_rows(tmp_path):
+    media = [{"source_track_id": "match", "title": "合并测试", "artist": "录音歌手"}]
+    async with system(tmp_path, media) as (client, service, _):
+        ids = await service.upsert_tracks(
+            [
+                Track("netease", "same", "合并测试", "录音歌手"),
+                Track("netease", "live", "合并测试 (Live)", "录音歌手"),
+                Track("netease", "other", "合并测试", "其他歌手"),
+            ],
+            verify=False,
+        )
+        async with service.db.sessions() as db:
+            await db.execute(
+                update(Song)
+                .where(Song.id.in_(ids))
+                .values(
+                    verification_state="available",
+                    verified_track={"source": "netease"},
+                    audio_duration=0.2,
+                )
+            )
+            await db.commit()
+        songs = (await tool(client, "search_songs", query="合并测试"))["items"]
+        assert [song["source_track_id"] for song in songs] == ["match", "live", "other"]
+        assert [song["playback"] for song in songs] == ["available", "catalog", "catalog"]
+        source = (await tool(client, "search_songs", query="合并测试", source="netease"))["items"]
+        assert source[0]["source_track_id"] == "same" and source[0]["playback"] == "available"
+        assert (await client.get("/api/agent/track?s=netease&t=same")).json() == source[0]
+        media = await client.get("/mcp-media/netease/same", headers={"range": "bytes=0-3"})
+        assert media.status_code == 206 and media.content == b"RIFF"
+        assert (await client.get("/mcp-media/netease/live")).status_code == 404
+        assert (await client.get("/mcp-media/netease/other")).status_code == 404
+
+
+async def test_verified_fallback_source_uses_one_shared_recording(tmp_path):
+    media = [{"source": "kuwo", "source_track_id": "master", "title": "跨源录音"}]
+    async with system(tmp_path, media) as (client, service, _):
+        ids = await service.upsert_tracks(
+            [Track("netease", "original", "跨源录音", "测试歌手")], verify=False
+        )
+        async with service.db.sessions() as db:
+            await db.execute(
+                update(Song)
+                .where(Song.id.in_(ids))
+                .values(
+                    verification_state="available",
+                    verified_track={"source": "kuwo", "source_track_id": "master"},
+                    audio_duration=0.2,
+                )
+            )
+            await db.commit()
+        merged = await tool(client, "search_songs", query="跨源录音")
+        assert [song["source_track_id"] for song in merged["items"]] == ["master"]
+        filtered = await tool(client, "search_songs", query="跨源录音", source="netease")
+        assert filtered["items"][0]["playback"] == "available"
+        assert filtered["items"][0]["source_track_id"] == "original"
+        media_response = await client.head("/mcp-media/netease/original")
+        assert media_response.status_code == 200
+        assert media_response.headers["content-type"] == "audio/wav"
 
 
 async def test_search_time_budget_returns_partial_and_mcp_limits_abuse(tmp_path, monkeypatch):

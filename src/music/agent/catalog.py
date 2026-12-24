@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
@@ -15,13 +17,15 @@ from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
 from mutagen.wave import WAVE
 from pydantic import AnyHttpUrl, BaseModel, Field, TypeAdapter
-from sqlalchemy import select, tuple_
+from sqlalchemy import and_, or_, select, tuple_
+from sqlalchemy.orm import load_only
 
 from music.core.audio_probe import parse_duration
 from music.core.errors import AppError
 from music.db.models import Song
 from music.providers import AppSource
-from music.providers.official import SOURCE_NAMES
+from music.providers.matching import canonical_title, same_recording
+from music.providers.official import SOURCE_NAMES, Track
 from music.schemas.api import SongList, SongView
 from music.service import MusicService
 
@@ -80,7 +84,7 @@ class AgentSong(TrackKey):
     duration: float = Field(ge=0)
     source_name: str
     web_url: str
-    playback: Literal["available", "unavailable"]
+    playback: Literal["available", "catalog", "unavailable"]
 
 
 class AgentResults(BaseModel):
@@ -137,6 +141,27 @@ def clean(value: str) -> str:
     return " ".join(value.strip().split())
 
 
+def random_selection(songs: list[AgentSong], limit: int) -> list[AgentSong]:
+    if len(songs) < limit:
+        return songs
+    inline = [song for song in songs if song.playback == "available"]
+    if len(inline) >= limit:
+        return random.sample(inline, limit)
+    catalog = [song for song in songs if song.playback == "catalog"]
+    selected = inline + random.sample(catalog, limit - len(inline))
+    random.shuffle(selected)
+    return selected
+
+
+def recording_key(song: Song) -> tuple[str, str]:
+    verified = song.verified_track or {}
+    source = verified.get("source")
+    track_id = verified.get("source_track_id")
+    if isinstance(source, str) and source and isinstance(track_id, str) and track_id:
+        return source, track_id
+    return song.source, song.source_track_id
+
+
 def scene_keyword(scene: str) -> str:
     scene = scene.casefold()
     for terms, keyword in (
@@ -164,54 +189,143 @@ class AgentCatalog:
         ):
             raise ValueError("MUSIC_MCP_PUBLIC_ORIGIN 必须是站点来源")
         self.media = read_media(media_dir)
+        self.library_titles: dict[str, list[LocalAudio]] = {}
+        for audio in self.media.values():
+            if audio.entry.source == "library" and audio.duration > 0:
+                self.library_titles.setdefault(canonical_title(audio.entry.title), []).append(audio)
 
-    def playable_audio(self, key: tuple[str, str]) -> LocalAudio | None:
+    def _file(self, key: tuple[str, str]) -> LocalAudio | None:
         audio = self.media.get(key)
         if audio and audio.duration > 0 and audio.path.is_file():
             return audio
         return None
 
-    def song(self, row: MediaEntry | Song | SongView) -> AgentSong:
+    def _recording(self, row: Song) -> LocalAudio | None:
+        # Only called with rows from the main catalog's verified query.
+        audio = self._file(recording_key(row))
+        if audio:
+            return audio
+        candidates = self.library_titles.get(canonical_title(row.title))
+        if not candidates:
+            return None
+        original = Track(
+            row.source, row.source_track_id, row.title, row.artist, duration=row.audio_duration
+        )
+        for candidate in candidates:
+            entry = candidate.entry
+            recording = Track(
+                entry.source,
+                entry.source_track_id,
+                entry.title,
+                entry.artist,
+                duration=candidate.duration,
+            )
+            if same_recording(original, recording) and candidate.path.is_file():
+                return candidate
+        return None
+
+    def song(self, row: MediaEntry | Song | SongView, audio: LocalAudio | None) -> AgentSong:
         key = TrackKey(source=row.source, source_track_id=row.source_track_id)
-        audio = self.playable_audio(key.key)
-        metadata = audio.entry if audio else row
-        query = urlencode({"play": "1", "s": key.source, "t": key.source_track_id})
+        metadata = audio.entry if audio and audio.entry.key == key.key else row
+        duration = metadata.duration
+        playback = "unavailable"
+        if audio:
+            playback = "available"
+            duration = audio.duration
+        elif isinstance(row, Song):
+            playback = "catalog"
+            duration = row.audio_duration
+        action = "view" if playback == "catalog" else "play"
+        query = urlencode({action: "1", "s": key.source, "t": key.source_track_id})
         return AgentSong(
             **key.model_dump(),
             title=metadata.title,
             artist=metadata.artist,
             album=metadata.album,
-            duration=audio.duration if audio else metadata.duration,
+            duration=duration,
             source_name=SOURCE_NAMES.get(key.source, "听见公开试听"),
             web_url=f"{self.origin}/?{query}",
-            playback="available" if audio else "unavailable",
+            playback=playback,
         )
 
-    def matching_media(self, query: str, source: str = "all") -> list[MediaEntry]:
-        words = query.casefold().split()
-        matches = []
-        for audio in self.media.values():
-            entry = audio.entry
-            text = " ".join((entry.title, entry.artist, entry.album, *entry.tags)).casefold()
-            if (source == "all" or source == entry.source) and all(word in text for word in words):
-                matches.append(entry)
-        return matches
-
     def collect(
-        self, rows: list[MediaEntry | Song | SongView], *, playable_only: bool = False
+        self, rows: Iterable[MediaEntry | Song | SongView], *, include_unverified: bool = False
     ) -> list[AgentSong]:
         sources = set(self.service.source_names) | {"library"}
         tracks = {}
         for row in rows:
             if row.source not in sources:
                 continue
+            audio = self._file((row.source, row.source_track_id))
+            if not audio and isinstance(row, Song):
+                audio = self._recording(row)
+            elif not audio and not include_unverified:
+                continue
             try:
-                song = self.song(row)
+                song = self.song(row, audio)
             except ValueError:
                 continue
-            if not playable_only or song.playback == "available":
-                tracks.setdefault(song.key, song)
+            identity = recording_key(row) if isinstance(row, Song) else song.key
+            if audio:
+                identity = audio.entry.key
+            tracks.setdefault(identity, song)
         return list(tracks.values())
+
+    async def verified_matches(
+        self,
+        terms: list[str],
+        *,
+        source: str = "all",
+        artist: str = "",
+        prefer: str = "",
+    ) -> list[AgentSong]:
+        words = [term.split() for term in dict.fromkeys(clean(term).casefold() for term in terms)]
+        rows: list[MediaEntry | Song] = list(self.local_entries(source))
+        if source != "library":
+            query = self.service.song_query().options(
+                load_only(
+                    Song.source,
+                    Song.source_track_id,
+                    Song.title,
+                    Song.artist,
+                    Song.album,
+                    Song.duration,
+                    Song.audio_duration,
+                    Song.verified_track,
+                )
+            )
+            if source != "all":
+                query = query.where(Song.source == source)
+            if artist:
+                query = query.where(Song.artist.icontains(artist, autoescape=True))
+            if all(words):
+                searchable = Song.title + " " + Song.artist + " " + Song.album
+                phrases = [
+                    and_(*(searchable.icontains(word, autoescape=True) for word in group))
+                    for group in words
+                ]
+                query = query.where(or_(*phrases))
+            async with self.service.db.sessions() as db:
+                rows.extend(await db.scalars(query.order_by(Song.id)))
+
+        # Keep the original matches ahead of supplemental terms and break ties by stable input order.
+        ranked = []
+        for row in rows:
+            if artist and artist not in row.artist.casefold():
+                continue
+            tags = row.tags if isinstance(row, MediaEntry) else []
+            text = " ".join((row.title, row.artist, row.album, *tags)).casefold()
+            for index, group in enumerate(words):
+                if all(word in text for word in group):
+                    ranked.append((index, prefer not in text, row))
+                    break
+        ranked.sort(key=lambda item: item[:2])
+        return self.collect(row for _, _, row in ranked)
+
+    def local_entries(self, source: str) -> Iterable[MediaEntry]:
+        for audio in self.media.values():
+            if source == "all" or audio.entry.source == source:
+                yield audio.entry
 
     async def search(
         self, query: str, source: str, page: int, *, include_unverified: bool = False
@@ -219,9 +333,8 @@ class AgentCatalog:
         query = clean(query)
         if not query:
             raise ValueError("请输入歌曲搜索关键词")
-        matches = self.matching_media(query, source)
-        if not include_unverified or source == "library":
-            songs = self.collect(matches, playable_only=not include_unverified)
+        if not include_unverified:
+            songs = await self.verified_matches([query], source=source)
             start = (page - 1) * 20
             items = songs[start : start + 20]
             return AgentResults(
@@ -229,7 +342,22 @@ class AgentCatalog:
                 page=page,
                 status="ready" if items else "empty",
                 has_more=len(songs) > start + 20,
-                message=NO_PLAYABLE_TRACKS if not items and not include_unverified else "",
+                message="" if items else NO_PLAYABLE_TRACKS,
+            )
+        words = query.casefold().split()
+        matches = []
+        for entry in self.local_entries(source):
+            text = " ".join((entry.title, entry.artist, entry.album, *entry.tags)).casefold()
+            if all(word in text for word in words):
+                matches.append(entry)
+        if source == "library":
+            start = (page - 1) * 20
+            items = self.collect(matches[start : start + 20], include_unverified=True)
+            return AgentResults(
+                items=items,
+                page=page,
+                status="ready" if items else "empty",
+                has_more=len(matches) > start + 20,
             )
         local = matches if page == 1 else []
         snapshot: SongList | None = None
@@ -240,7 +368,9 @@ class AgentCatalog:
                     await asyncio.sleep(0.25)
                     snapshot = await self.service.search(source, query, page)
         except TimeoutError:
-            items = self.collect([*local, *(snapshot.items if snapshot else [])])
+            items = self.collect(
+                [*local, *(snapshot.items if snapshot else [])], include_unverified=True
+            )
             return AgentResults(
                 items=items,
                 status="partial" if items else "pending",
@@ -252,7 +382,9 @@ class AgentCatalog:
         except AppError as exc:
             if exc.status not in {429, 503}:
                 raise
-            items = self.collect([*local, *(snapshot.items if snapshot else [])])
+            items = self.collect(
+                [*local, *(snapshot.items if snapshot else [])], include_unverified=True
+            )
             return AgentResults(
                 items=items,
                 status="partial" if items else "unavailable",
@@ -261,7 +393,7 @@ class AgentCatalog:
                 retry_after_sec=5,
                 message=exc.message,
             )
-        items = self.collect([*local, *snapshot.items])
+        items = self.collect([*local, *snapshot.items], include_unverified=True)
         if snapshot.stale:
             status = "partial" if items else "unavailable"
         else:
@@ -275,47 +407,58 @@ class AgentCatalog:
             message=snapshot.message or "",
         )
 
-    def recommend(
+    async def recommend(
         self, filters: RecommendationFilters, extra_keywords: ExtraKeywords | None = None
     ) -> AgentRecommendation:
         artist, genre = clean(filters.artist).casefold(), clean(filters.genre)
         mood = scene_keyword(clean(filters.scene))
-        matches = self.matching_media(genre or mood)
-        if genre and mood:
-            mood_keys = {entry.key for entry in self.matching_media(mood)}
-            matches.sort(key=lambda entry: entry.key in mood_keys, reverse=True)
-        if extra_keywords:
-            for term in dict.fromkeys(clean(keyword).casefold() for keyword in extra_keywords):
-                matches.extend(self.matching_media(term))
-        if artist:
-            matches = [entry for entry in matches if artist in entry.artist.casefold()]
-        items = self.collect(matches, playable_only=True)[: filters.limit]
-        if len(items) < filters.limit and extra_keywords is None:
+        terms = [genre or mood, *(extra_keywords or [])]
+        songs = await self.verified_matches(terms, artist=artist, prefer=mood if genre else "")
+        if artist or genre or mood:
+            items = songs[: filters.limit]
+        else:
+            items = random_selection(songs, filters.limit)
+        count = len(items)
+        if count < filters.limit and extra_keywords is None:
             return AgentRecommendation(
                 items=items,
                 status="partial",
                 follow_up=filters,
-                message=f"首轮找到 {len(items)} 首可播放的歌曲，请提供相关关键词补选一次",
+                message=f"首轮找到 {count} 首已验证歌曲，请提供相关关键词补选一次",
             )
         if not items:
             return AgentRecommendation(status="empty", message=NO_PLAYABLE_TRACKS)
-        message = f"找到 {len(items)} 首可播放的歌曲" if len(items) < filters.limit else ""
+        message = f"找到 {count} 首已验证歌曲" if count < filters.limit else ""
         return AgentRecommendation(items=items, message=message)
 
-    async def lookup(
-        self, tracks: list[TrackKey], *, playable_only: bool = False
-    ) -> list[AgentSong]:
+    async def lookup(self, tracks: list[TrackKey]) -> list[AgentSong]:
         keys = list(dict.fromkeys(track.key for track in tracks))
-        found: dict[tuple[str, str], MediaEntry | Song] = {
-            key: self.media[key].entry for key in keys if key in self.media
-        }
-        if playable_only:
-            return self.collect(list(found.values()), playable_only=True)
+        found: dict[tuple[str, str], MediaEntry | Song] = {}
+        for key in keys:
+            if self._file(key):
+                found[key] = self.media[key].entry
         missing = [key for key in keys if key not in found and key[0] in self.service.source_names]
         if missing:
             async with self.service.db.sessions() as db:
-                rows = await db.scalars(
-                    select(Song).where(tuple_(Song.source, Song.source_track_id).in_(missing))
-                )
+                identity = tuple_(Song.source, Song.source_track_id)
+                rows = await db.scalars(self.service.song_query().where(identity.in_(missing)))
                 found.update({(row.source, row.source_track_id): row for row in rows})
-        return self.collect([found[key] for key in keys if key in found])
+        return self.collect(found[key] for key in keys if key in found)
+
+    async def track(self, key: TrackKey) -> tuple[AgentSong | None, LocalAudio | None]:
+        audio = self._file(key.key)
+        if audio:
+            return self.song(audio.entry, audio), audio
+        if key.source in self.service.source_names:
+            where = (Song.source == key.source, Song.source_track_id == key.source_track_id)
+            async with self.service.db.sessions() as db:
+                row = await db.scalar(self.service.song_query().where(*where))
+                if row:
+                    audio = self._recording(row)
+                    return self.song(row, audio), audio
+                # Older shared links can still show the metadata of a withdrawn recording.
+                row = await db.scalar(select(Song).where(*where))
+                if row:
+                    return self.song(SongView.model_validate(row), None), None
+        previous = self.media.get(key.key)
+        return (self.song(previous.entry, None) if previous else None), None

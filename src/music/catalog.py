@@ -353,23 +353,24 @@ class CatalogService:
             await db.commit()
         return list(dict.fromkeys(ids))
 
+    def song_query(self, *, verified_only=True):
+        query = select(Song).join(SongStats).where(Song.source.in_(self.source_names))
+        if not verified_only:
+            return query
+        query = query.where(
+            Song.verification_state == "available",
+            Song.verified_track.is_not(None),
+            Song.audio_duration > 0,
+        )
+        if self.restricted_sources:
+            query = query.where(Song.verified_track["source"].as_string().in_(self.source_names))
+        return query
+
     async def songs(self, ids=None, home=False, *, verified_only=True):
         if ids is not None and not ids:
             return []
         async with self.db.sessions() as db:
-            query = (
-                select(Song, SongStats).join(SongStats).where(Song.source.in_(self.source_names))
-            )
-            if verified_only:
-                query = query.where(
-                    Song.verification_state == "available",
-                    Song.verified_track.is_not(None),
-                    Song.audio_duration > 0,
-                )
-                if self.restricted_sources:
-                    query = query.where(
-                        Song.verified_track["source"].as_string().in_(self.source_names)
-                    )
+            query = self.song_query(verified_only=verified_only).add_columns(SongStats)
             if home:
                 query = (
                     query.where(Song.recommended.is_(True))

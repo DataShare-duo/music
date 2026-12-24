@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { Bot, Copy } from 'lucide-vue-next'
 
 const instruction =
-  '请按 https://music-share.bot.cd/SKILL.md 帮我接入，接好后找最多 10 首周杰伦的歌，把播放器直接显示在这段对话里'
+  '请按 https://music-share.bot.cd/SKILL.md 帮我接入听见音乐，接好后随机选 10 首歌，直接在这段对话里显示播放器'
 const title = ref<HTMLHeadingElement>()
 const copyField = ref<HTMLTextAreaElement>()
 const feedback = ref('')
