@@ -45,6 +45,12 @@ function render(tracks: Track[], message: string) {
   audio.hidden = true
   list.replaceChildren()
   for (const track of tracks) {
+    if (
+      track.playback !== 'available' ||
+      !/^[a-z]+$/.test(track.source) ||
+      !/^[A-Za-z0-9_-]{1,100}$/.test(track.source_track_id)
+    )
+      continue
     let web: URL
     try {
       web = new URL(track.web_url)
@@ -67,19 +73,11 @@ function render(tracks: Track[], message: string) {
     )
     const actions = document.createElement('div')
     actions.className = 'actions'
-    if (
-      track.playback === 'available' &&
-      /^[a-z]+$/.test(track.source) &&
-      /^[A-Za-z0-9_-]{1,100}$/.test(track.source_track_id)
-    ) {
-      const button = text('button', '播放')
-      button.type = 'button'
-      button.setAttribute('aria-label', `播放 ${track.title}`)
-      button.addEventListener('click', () => void play(track, web))
-      actions.append(button)
-    } else {
-      actions.append(text('small', '暂无试听'))
-    }
+    const button = text('button', '播放')
+    button.type = 'button'
+    button.setAttribute('aria-label', `播放 ${track.title}`)
+    button.addEventListener('click', () => void play(track, web))
+    actions.append(button)
     const link = text('a', '在听见中打开')
     link.href = web.href
     link.target = '_blank'
@@ -102,7 +100,7 @@ function render(tracks: Track[], message: string) {
     list.append(row)
   }
   status.textContent =
-    message || (list.children.length ? `${list.children.length} 首歌曲` : '暂无歌曲')
+    message || (list.children.length ? `${list.children.length} 首歌曲` : '暂无可播放歌曲')
 }
 
 app.ontoolresult = ({ structuredContent }) => {

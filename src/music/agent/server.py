@@ -8,6 +8,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 
 from music.agent.catalog import (
+    NO_PLAYABLE_TRACKS,
     AgentCatalog,
     AgentRecommendation,
     AgentResults,
@@ -32,8 +33,8 @@ READ_ONLY = types.ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 
 def result(data: AgentResults) -> types.CallToolResult:
     lines = [
-        f"{' '.join(song.title.split())} · {' '.join(song.artist.split())} · {song.source_name} "
-        f"— [在听见中打开]({song.web_url})"
+        f"{' '.join(song.title.split())} · {' '.join(song.artist.split())} · {song.source_name} — "
+        + (f"[在听见中打开]({song.web_url})" if song.playback == "available" else "暂无可播放音频")
         for song in data.items
     ]
     if data.message:
@@ -57,10 +58,11 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         "tingjian-music",
         title="听见音乐",
         instructions=(
-            "推荐、挑歌和按场景选曲先调用 recommend_songs，例如工作场景用 scene=工作。"
+            "按场景或歌手挑歌并显示播放器时调用 recommend_songs。"
+            "例如想听某位歌手的 10 首歌，传入 artist=歌手名、limit=10。"
             "收到 follow_up 时，用其中的原始条件和自行拟定的 1 至 6 个相关 extra_keywords "
             "再调用一次 recommend_songs，直接交付合并结果中的播放器卡片和实际数量。"
-            "follow_up 为空时直接交付并结束。查找具体歌曲或歌手才调用 search_songs。"
+            "follow_up 为空时交付实际数量并结束。查找具体歌曲时用 search_songs，默认只查可播放曲库。"
             "播放和打开网页由用户点击，纯文本客户端可展示听见链接。"
         ),
         website_url=catalog.origin,
@@ -69,8 +71,7 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
     @server.tool(
         title="搜索歌曲",
         description=(
-            "按明确的歌名、歌手或关键词查找歌曲，结果已附播放器卡片和听见链接。"
-            "按场景或曲风推荐歌曲请用 recommend_songs。"
+            "按歌名或关键词查找已核验可播放的歌曲。按歌手挑若干首或按场景推荐用 recommend_songs。"
         ),
         annotations=READ_ONLY,
         meta=PLAYER_META,
@@ -79,13 +80,19 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         query: Keyword,
         source: SearchSource = "all",
         page: Page = 1,
+        include_unverified: Annotated[
+            bool, Field(description="仅在用户明确要求查询曲目信息时启用，未核验条目仅用于文字展示")
+        ] = False,
     ) -> types.CallToolResult:
-        return result(await catalog.search(query, source, page))
+        return result(
+            await catalog.search(query, source, page, include_unverified=include_unverified)
+        )
 
     @server.tool(
         title="推荐歌曲",
         description=(
-            "按场景、曲风或歌手推荐已核验可播放的歌曲，默认最多 10 首。"
+            "按场景、曲风或歌手挑选已核验可播放的歌曲，默认最多 10 首。"
+            "用户要找指定歌手的若干首歌并显示播放器时，传入 artist 和 limit。"
             "首轮只传原始条件，例如 scene=工作。结果有 follow_up 时，沿用其中的参数并提供 "
             "extra_keywords，再调用一次获得去重合并后的播放器。最终结果按实际数量交付。"
         ),
@@ -114,8 +121,14 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
     async def show_player(
         tracks: Annotated[list[TrackKey], Field(min_length=1, max_length=20)],
     ) -> types.CallToolResult:
-        songs = await catalog.lookup(tracks)
-        return result(AgentResults(items=songs, status="ready" if songs else "empty"))
+        songs = await catalog.lookup(tracks, playable_only=True)
+        return result(
+            AgentResults(
+                items=songs,
+                status="ready" if songs else "empty",
+                message="" if songs else NO_PLAYABLE_TRACKS,
+            )
+        )
 
     @server.resource(
         PLAYER_URI,

@@ -2,6 +2,7 @@ import asyncio
 import json
 import wave
 from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -151,7 +152,8 @@ async def verify_remote_tools(client):
         "recommend_songs",
         "show_player",
     ]
-    assert "推荐歌曲请用 recommend_songs" in entries[0]["description"]
+    assert "已核验可播放" in entries[0]["description"]
+    assert entries[0]["inputSchema"]["properties"]["include_unverified"]["default"] is False
     assert "再调用一次获得去重合并后的播放器" in entries[1]["description"]
     assert entries[1]["inputSchema"]["properties"]["limit"]["default"] == 10
     player_uri = entries[2]["_meta"]["ui"]["resourceUri"]
@@ -184,7 +186,9 @@ async def verify_remote_tools(client):
     )
     assert unmatched["status"] == "empty" and unmatched["items"] == []
     assert unmatched["follow_up"] is None
-    searched = await tool(client, "search_songs", query="测试", source="netease", page=2)
+    searched = await tool(
+        client, "search_songs", query="测试", source="netease", page=2, include_unverified=True
+    )
     assert searched["page"] == 2 and searched["has_more"]
     assert len(searched["items"]) == 20
     sample = (await tool(client, "search_songs", query="试听", source="library"))["items"][0]
@@ -199,8 +203,10 @@ async def verify_remote_tools(client):
         for row in (sample, unavailable)
     ]
     played = await tool(client, "show_player", tracks=keys)
-    assert played["items"] == [sample, unavailable]
+    assert played["items"] == [sample]
     assert sample["playback"] == "available" and unavailable["playback"] == "unavailable"
+    unavailable_player = await tool(client, "show_player", tracks=[keys[1]])
+    assert unavailable_player["status"] == "empty" and unavailable_player["items"] == []
     for item in played["items"]:
         url = urlsplit(item["web_url"])
         assert url.path == "/" and url.netloc == urlsplit(ORIGIN).netloc
@@ -268,6 +274,35 @@ async def test_recommendation_supplements_once_and_preserves_verified_matches(tm
         assert invalid.status_code == 422
 
 
+async def test_agent_playable_search_filters_before_pagination(tmp_path, monkeypatch):
+    extra_media = [
+        {"source_track_id": f"piano-{index}", "title": f"钢琴曲 {index}", "tags": ["钢琴"]}
+        for index in range(21)
+    ]
+    async with system(tmp_path, extra_media) as (client, service, _):
+        metadata_search = AsyncMock(side_effect=AssertionError("The player uses the local catalog"))
+        monkeypatch.setattr(service, "search", metadata_search)
+
+        initial = await tool(client, "search_songs", query="测试歌手")
+        assert initial["has_more"] and len(initial["items"]) == 20
+        assert all(row["playback"] == "available" for row in initial["items"])
+        assert initial["items"][-1]["source_track_id"] == "piano-18"
+        second = await client.get("/api/agent/search", params={"query": "测试歌手", "page": 2})
+        assert second.status_code == 200
+        assert [row["source_track_id"] for row in second.json()["items"]] == ["piano-19", "piano-20"]
+        assert second.json()["has_more"] is False
+
+        empty = await tool(client, "search_songs", query="周杰伦")
+        assert empty["status"] == "empty" and empty["items"] == []
+        assert empty["retry_after_sec"] == 0 and not empty["has_more"]
+        result = await tool(client, "recommend_songs", artist="周杰伦")
+        final = await tool(
+            client, "recommend_songs", **result["follow_up"], extra_keywords=["钢琴"]
+        )
+        assert final["status"] == "empty" and final["items"] == [] and final["follow_up"] is None
+        metadata_search.assert_not_awaited()
+
+
 async def test_search_time_budget_returns_partial_and_mcp_limits_abuse(tmp_path, monkeypatch):
     monkeypatch.setattr("music.agent.catalog.SEARCH_WAIT", 0.1)
     async with system(tmp_path) as (client, service, providers):
@@ -276,11 +311,11 @@ async def test_search_time_budget_returns_partial_and_mcp_limits_abuse(tmp_path,
 
 
 async def verify_search_and_limits(client, service):
-    partial = await tool(client, "search_songs", query="试听")
+    partial = await tool(client, "search_songs", query="试听", include_unverified=True)
     assert partial["status"] == "partial" and partial["retry_after_sec"] > 0
     assert [item["source"] for item in partial["items"]] == ["library"]
     await service.wait_for_idle()
-    finished = await tool(client, "search_songs", query="试听")
+    finished = await tool(client, "search_songs", query="试听", include_unverified=True)
     assert finished["status"] == "ready"
     assert {item["source"] for item in finished["items"]} == {*APP_SOURCES, "library"}
 

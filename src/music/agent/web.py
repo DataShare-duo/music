@@ -38,8 +38,13 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
     router = APIRouter(include_in_schema=False)
 
     @router.get("/api/agent/search", response_model=AgentResults)
-    async def search(query: Keyword, source: SearchSource = "all", page: Page = 1):
-        return await catalog.search(query, source, page)
+    async def search(
+        query: Keyword,
+        source: SearchSource = "all",
+        page: Page = 1,
+        include_unverified: bool = False,
+    ):
+        return await catalog.search(query, source, page, include_unverified=include_unverified)
 
     @router.get("/api/agent/recommend", response_model=AgentRecommendation)
     async def recommend(

@@ -7,8 +7,9 @@
 - 添加远程 MCP 服务，选择 Streamable HTTP，地址填写 `https://music-share.bot.cd/mcp`，听见服务支持免注册访客访问
 - 从 `https://music-share.bot.cd/agents/tingjian-music.zip` 下载并解压插件包，从解压目录运行 `codex plugin marketplace add ./tingjian-music`，在桌面端的插件目录选择「DataShare 听见音乐」并安装。使用自定义 MCP 的 ChatGPT 工作区可在插件设置中登记远程地址，再从有权限的会话调用
 - 默认推荐最多 10 首，使用本次对话提供的场景、曲风或歌手，从核验通过的本地公开音频中选曲
-- 用户请听见挑歌或按场景选曲时，Agent 先调用 `recommend_songs`。首轮数量不足时，同一工具接收 `follow_up` 中的原条件与 1 至 6 个相关 `extra_keywords`，后端合并去重后返回一次最终结果。查找具体歌曲或歌手时使用 `search_songs`
-- 搜索与推荐默认在对话内返回播放器卡片，展开方式由客户端提供。Codex 刚添加连接且当前轮还未加载工具时，在新对话中直接发送找歌或推荐请求
+- 按歌手或场景选曲时，Agent 先调用 `recommend_songs`。首轮数量不足时，同一工具接收 `follow_up` 中的原条件与 1 至 6 个相关 `extra_keywords`，后端合并去重后返回一次最终结果
+- Agent 的 `search_songs` 默认只从核验通过的可播放曲库返回结果。明确查询曲目信息时可传 `include_unverified=true`，未核验条目仅用于文字展示
+- 搜索与推荐默认在对话内返回播放器卡片，展开方式由客户端提供。首次添加连接后，在当前客户端重载 MCP 服务，工具可用时继续原请求。客户端在下一条消息才加载工具时，在原对话回复「继续」
 - 用户点击「在听见中打开」后进入听见主页并尝试自动播放，浏览器要求手动确认时点「继续播放」
 - 网页接入说明位于 `/SKILL.md`。浏览型助手可通过 `GET /api/agent/search?query=关键词` 或 `GET /api/agent/recommend?scene=工作` 获取同样的曲目数据与听见单曲链接
 - 搜索「星条旗永不落」并打开播放器，可用 1909 年的馆藏公版录音核对点击起播、暂停和进度拖动

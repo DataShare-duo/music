@@ -34,6 +34,7 @@ Page = Annotated[int, Field(ge=1, le=100)]
 Limit = Annotated[int, Field(ge=1, le=20)]
 ExtraKeywords = Annotated[list[Keyword], Field(min_length=1, max_length=6)]
 SEARCH_WAIT = 3
+NO_PLAYABLE_TRACKS = "暂无符合条件且可播放的歌曲"
 AUDIO_TYPES = {
     ".mp3": ("audio/mpeg", [MP3]),
     ".ogg": ("audio/ogg", [OggVorbis, OggOpus, OggFLAC]),
@@ -196,7 +197,9 @@ class AgentCatalog:
                 matches.append(entry)
         return matches
 
-    def collect(self, rows: list[MediaEntry | Song | SongView]) -> list[AgentSong]:
+    def collect(
+        self, rows: list[MediaEntry | Song | SongView], *, playable_only: bool = False
+    ) -> list[AgentSong]:
         sources = set(self.service.source_names) | {"library"}
         tracks = {}
         for row in rows:
@@ -206,22 +209,27 @@ class AgentCatalog:
                 song = self.song(row)
             except ValueError:
                 continue
-            tracks.setdefault(song.key, song)
+            if not playable_only or song.playback == "available":
+                tracks.setdefault(song.key, song)
         return list(tracks.values())
 
-    async def search(self, query: str, source: str, page: int) -> AgentResults:
+    async def search(
+        self, query: str, source: str, page: int, *, include_unverified: bool = False
+    ) -> AgentResults:
         query = clean(query)
         if not query:
             raise ValueError("请输入歌曲搜索关键词")
         matches = self.matching_media(query, source)
-        if source == "library":
+        if not include_unverified or source == "library":
+            songs = self.collect(matches, playable_only=not include_unverified)
             start = (page - 1) * 20
-            items = self.collect(matches[start : start + 20])
+            items = songs[start : start + 20]
             return AgentResults(
                 items=items,
                 page=page,
                 status="ready" if items else "empty",
-                has_more=len(matches) > start + 20,
+                has_more=len(songs) > start + 20,
+                message=NO_PLAYABLE_TRACKS if not items and not include_unverified else "",
             )
         local = matches if page == 1 else []
         snapshot: SongList | None = None
@@ -281,9 +289,7 @@ class AgentCatalog:
                 matches.extend(self.matching_media(term))
         if artist:
             matches = [entry for entry in matches if artist in entry.artist.casefold()]
-        items = [song for song in self.collect(matches) if song.playback == "available"][
-            : filters.limit
-        ]
+        items = self.collect(matches, playable_only=True)[: filters.limit]
         if len(items) < filters.limit and extra_keywords is None:
             return AgentRecommendation(
                 items=items,
@@ -292,15 +298,19 @@ class AgentCatalog:
                 message=f"首轮找到 {len(items)} 首可播放的歌曲，请提供相关关键词补选一次",
             )
         if not items:
-            return AgentRecommendation(status="empty", message="暂无符合条件且可播放的歌曲")
+            return AgentRecommendation(status="empty", message=NO_PLAYABLE_TRACKS)
         message = f"找到 {len(items)} 首可播放的歌曲" if len(items) < filters.limit else ""
         return AgentRecommendation(items=items, message=message)
 
-    async def lookup(self, tracks: list[TrackKey]) -> list[AgentSong]:
+    async def lookup(
+        self, tracks: list[TrackKey], *, playable_only: bool = False
+    ) -> list[AgentSong]:
         keys = list(dict.fromkeys(track.key for track in tracks))
         found: dict[tuple[str, str], MediaEntry | Song] = {
             key: self.media[key].entry for key in keys if key in self.media
         }
+        if playable_only:
+            return self.collect(list(found.values()), playable_only=True)
         missing = [key for key in keys if key not in found and key[0] in self.service.source_names]
         if missing:
             async with self.service.db.sessions() as db:
