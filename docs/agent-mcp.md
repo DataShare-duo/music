@@ -11,7 +11,7 @@
 - Agent 的 `search_songs` 默认只从核验通过的可播放曲库返回结果。明确查询曲目信息时可传 `include_unverified=true`，未核验条目仅用于文字展示
 - 搜索与推荐默认在对话内返回播放器卡片，展开方式由客户端提供。首次添加连接后，在当前客户端重载 MCP 服务，工具可用时继续原请求。客户端在下一条消息才加载工具时，在原对话回复「继续」
 - 播放器只接收 `playback=available` 的录音，点击「在听见中打开」后进入主页并尝试自动播放，浏览器要求手动确认时点首页的「继续播放」
-- 旧链接中的 `playback=catalog` 表示主库已核验曲目，但当前缺少播放器可用的录音，打开链接可以查看详情
+- 用 `list_catalog` 或 `GET /api/agent/catalog` 浏览已验证曲库，可传 `query`、`source`、`page`，每页 20 首。`total` 和 `playable_count` 分别统计筛选去重后的全部曲目和可播曲目，`playback=catalog` 的链接进入曲目详情页
 - 网页接入说明位于 `/SKILL.md`。浏览型助手可通过 `GET /api/agent/search?query=关键词` 或 `GET /api/agent/recommend?scene=工作` 获取同样的曲目数据与听见单曲链接
 - 搜索「星条旗永不落」并打开播放器，可用 1909 年的馆藏公版录音核对点击起播、暂停和进度拖动
 
@@ -30,7 +30,7 @@ uv sync --extra mcp --locked
 
 在归档源码部署中，可用 `MUSIC_BUILD_CONTEXT` 让 Compose 从已经核对的发布源码目录重新构建 API 和 Web 镜像
 
-GCP 将 `MUSIC_MCP_MEDIA_HOST_DIR` 只读挂载到 API，默认目录为 `/var/lib/music-share/mcp-media`。每次变更试听清单后重建 API 容器，使播放器重新加载清单
+GCP 将 `MUSIC_MCP_MEDIA_HOST_DIR` 只读挂载到 API，默认目录为 `/var/lib/music-share/mcp-media`。新增录音时先放好文件，再原子替换 `manifest.json`，下次请求会重新加载清单。清单写入中断时服务沿用上次成功加载的索引
 
 发布 Web 镜像时，从新镜像提取 `/opt/tingjian/player.html` 到媒体目录的 `player.html`。在部署目录执行以下命令，其中 `$web_image` 是新构建的 Web 镜像，`$media_dir` 是媒体目录
 
@@ -40,6 +40,8 @@ install -m 0644 "$media_dir/player.html.new" "$media_dir/player.html"
 ```
 
 ## 试听清单
+
+曲库按请求读取主库，现有曲目和新验证通过的曲目自动收录，验证撤销后对应的主库记录退出索引。同一录音的多条来源记录按验证实际命中的平台和歌曲 ID 去重。平台返回的临时播放地址和请求头仅在主业务中使用，MCP 通过已关联录音提供播放
 
 Agent 与「发现音乐」共用主库的音源和验证条件，通过音源和歌曲 ID 关联已挂载的录音，包含验证时实际命中的音源。独立录音使用曲名、歌手、版本和时长匹配，同一录音在列表中只显示一次。默认搜索、推荐和重新打开歌单均在分页和计数前过滤缺失、损坏或尚未关联录音的曲目
 

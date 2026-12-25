@@ -40,7 +40,7 @@ def result(data: AgentResults) -> types.CallToolResult:
         if song.playback == "available":
             action = f"[在听见中打开]({song.web_url})"
         elif song.playback == "catalog":
-            action = f"[在听见中查看]({song.web_url})"
+            action = f"仅曲目信息 · [在听见中查看]({song.web_url})"
         lines.append(f"{title} · {artist} · {song.source_name} — {action}")
     if data.message:
         lines.append(data.message)
@@ -68,6 +68,7 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
             "收到 follow_up 时，用其中的原始条件和自行拟定的 1 至 6 个相关 extra_keywords "
             "再调用一次 recommend_songs，直接交付合并结果中的播放器卡片和实际数量。"
             "follow_up 为空时交付实际数量并结束。查找具体歌曲时用 search_songs。"
+            "用户明确要求浏览已验证曲库或查询收录数量时用 list_catalog。"
             "只统计 playback=available 的歌曲。随机选歌不足时直接返回可播放的实际数量。"
             "播放和打开网页由用户点击，纯文本客户端可展示听见链接。"
         ),
@@ -140,6 +141,22 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
                 message=message,
             )
         )
+
+    @server.tool(
+        title="浏览听见曲库",
+        description=(
+            "仅用于浏览已验证曲目或查询收录数量，可按关键词和来源筛选，每页 20 首。"
+            "total 是去重后的曲目数，playable_count 是播放器可播数。catalog 仅供查看详情。"
+            "要听歌时使用 search_songs 或 recommend_songs。"
+        ),
+        annotations=READ_ONLY,
+    )
+    async def list_catalog(
+        query: Preference = "",
+        source: SearchSource = "all",
+        page: Page = 1,
+    ) -> types.CallToolResult:
+        return result(await catalog.catalog_page(query, source, page))
 
     @server.resource(
         PLAYER_URI,

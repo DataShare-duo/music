@@ -9,6 +9,7 @@ from music.agent.catalog import (
     AgentRecommendation,
     AgentResults,
     AgentSong,
+    CatalogPage,
     ExtraKeywords,
     Keyword,
     Limit,
@@ -36,6 +37,10 @@ LISTEN_STYLE = """
 
 def agent_router(catalog: AgentCatalog) -> APIRouter:
     router = APIRouter(include_in_schema=False)
+
+    @router.get("/api/agent/catalog", response_model=CatalogPage)
+    async def list_catalog(query: Preference = "", source: SearchSource = "all", page: Page = 1):
+        return await catalog.catalog_page(query, source, page)
 
     @router.get("/api/agent/search", response_model=AgentResults)
     async def search(

@@ -11,9 +11,10 @@ from sqlalchemy import update
 
 from music.app import create_app
 from music.core.config import Settings
+from music.core.verification import FullAudioUnavailable, VerifiedAudio
 from music.db.models import Base, Song
 from music.providers import APP_SOURCES
-from music.providers.official import Track
+from music.providers.official import ResolvedAudio, Track
 
 pytest.importorskip("mcp")
 
@@ -146,7 +147,10 @@ async def verify_remote_tools(client):
     )
     assert handshake["serverInfo"]["name"] == "tingjian-music"
     assert "再调用一次 recommend_songs" in handshake["instructions"]
-    entries = (await rpc(client, "tools/list"))["tools"]
+    tools = (await rpc(client, "tools/list"))["tools"]
+    catalog_tool = next(entry for entry in tools if entry["name"] == "list_catalog")
+    assert "ui" not in (catalog_tool.get("_meta") or {})
+    entries = [entry for entry in tools if entry["name"] != "list_catalog"]
     assert [entry["name"] for entry in entries] == [
         "search_songs",
         "recommend_songs",
@@ -329,7 +333,82 @@ async def test_agent_playable_search_filters_before_pagination(tmp_path, monkeyp
         metadata_search.assert_not_awaited()
 
 
-async def test_verified_catalog_without_recording_only_supports_legacy_detail_links(tmp_path):
+async def test_verified_catalog_tracks_live_verification_and_keeps_streams_private(tmp_path):
+    async with system(tmp_path) as (client, service, _):
+        tracks = [Track("kuwo", str(i), f"测试录音 {i}", "测试歌手") for i in range(10)]
+        ids = await service.upsert_tracks(tracks, verify=False)
+        before = await tool(client, "list_catalog")
+        assert before["total"] == 13 and before["playable_count"] == 1
+        assert not before["has_more"]
+        private_link = ResolvedAudio(
+            "https://audio.example/recording?ticket=private", {"Referer": "private"}, "full"
+        )
+        for song_id, track in zip(ids, tracks, strict=True):
+            await service.save_verified(song_id, VerifiedAudio(track, private_link, 80))
+        # Two different platforms verified the same recording.
+        alias = Track("netease", "duplicate", tracks[0].title, tracks[0].artist)
+        (alias_id,) = await service.upsert_tracks([alias], verify=False)
+        await service.save_verified(alias_id, VerifiedAudio(tracks[0], private_link, 80))
+
+        first = await tool(client, "list_catalog")
+        assert first["total"] == 23 and first["playable_count"] == 1
+        assert first["has_more"] and len(first["items"]) == 20
+        assert "private" not in json.dumps(first)
+        assert (await client.get("/api/agent/catalog")).json() == first
+        second = await tool(client, "list_catalog", page=2)
+        assert second["total"] == 23 and not second["has_more"]
+        assert len(second["items"]) == 3
+        assert len({s["web_url"] for s in first["items"] + second["items"]}) == 23
+        assert (await client.get("/api/agent/catalog?page=0")).status_code == 422
+        grouped = await tool(client, "list_catalog", query="测试录音", source="kuwo")
+        assert grouped["total"] == 10 and grouped["playable_count"] == 0
+        assert all(item["playback"] == "catalog" for item in grouped["items"])
+        assert (await tool(client, "search_songs", query="测试录音"))["items"] == []
+
+        await service.save_verified(ids[1], VerifiedAudio(tracks[1], private_link, 81))
+        updated = await tool(client, "list_catalog", query="测试录音 1")
+        assert updated["total"] == 1 and updated["items"][0]["duration"] == 81
+        await service.hide_song(ids[1], FullAudioUnavailable())
+        assert (await tool(client, "list_catalog", query="测试录音 1"))["total"] == 0
+
+
+async def test_verified_recording_joins_and_leaves_live_library_without_restart(tmp_path):
+    async with system(tmp_path) as (client, service, _):
+        original = Track("kuwo", "original", "动态入库", "测试歌手")
+        (song_id,) = await service.upsert_tracks([original], verify=False)
+        recorded = Track("netease", "master", original.title, original.artist)
+        verified = VerifiedAudio(recorded, ResolvedAudio("https://audio.example/live", {}), 0.2)
+        await service.save_verified(song_id, verified)
+        initial = await tool(client, "list_catalog", query=original.title)
+        assert initial["total"] == 1 and initial["playable_count"] == 0
+
+        manifest = tmp_path / "media" / "manifest.json"
+        entries = json.loads(manifest.read_bytes())
+        recording = entries[0] | {
+            "source": recorded.source,
+            "source_track_id": recorded.source_track_id,
+            "title": recorded.title,
+        }
+        manifest.write_text(json.dumps([*entries, recording]), encoding="utf-8")
+        responses = await asyncio.gather(
+            tool(client, "list_catalog", query=original.title),
+            tool(client, "search_songs", query=original.title, source="kuwo"),
+            tool(client, "recommend_songs", genre=original.title, limit=1),
+        )
+        assert responses[0]["total"] == responses[0]["playable_count"] == 1
+        for result in responses:
+            assert len(result["items"]) == 1 and result["items"][0]["playback"] == "available"
+        assert responses[1]["items"][0]["source_track_id"] == "original"
+        manifest.write_text("[", encoding="utf-8")
+        media = await client.get("/mcp-media/kuwo/original", headers={"range": "bytes=0-3"})
+        assert media.status_code == 206 and media.content == b"RIFF"
+        manifest.write_text(json.dumps(entries), encoding="utf-8")
+        assert (await client.head("/mcp-media/kuwo/original")).status_code == 404
+        assert (await tool(client, "list_catalog", query=original.title)) == initial
+        assert (await tool(client, "search_songs", query=original.title))["items"] == []
+
+
+async def test_catalog_only_tracks_have_details_but_never_fill_a_playlist(tmp_path):
     async with system(tmp_path) as (client, service, _):
         ids = await service.upsert_tracks(
             [
@@ -367,6 +446,8 @@ async def test_verified_catalog_without_recording_only_supports_legacy_detail_li
         assert song["source_track_id"] == "duet" and song["duration"] == 80
         assert song["playback"] == "catalog" and "audio_url" not in song
         assert song["web_url"] == ORIGIN + "/?view=1&s=kuwo&t=duet"
+        catalog = await tool(client, "list_catalog", query="主唱")
+        assert catalog["items"] == [song] and catalog["playable_count"] == 0
         assert (await tool(client, "search_songs", query="主唱 精选"))["items"] == []
         assert (await tool(client, "search_songs", query="主唱", source="netease"))["items"] == []
         keys = [{"source": "kuwo", "source_track_id": "duet"}]
@@ -441,6 +522,9 @@ async def test_verified_fallback_source_uses_one_shared_recording(tmp_path):
             await db.commit()
         merged = await tool(client, "search_songs", query="跨源录音")
         assert [song["source_track_id"] for song in merged["items"]] == ["master"]
+        inventory = await tool(client, "list_catalog", query="跨源录音")
+        assert inventory["total"] == inventory["playable_count"] == 1
+        assert inventory["items"] == merged["items"]
         filtered = await tool(client, "search_songs", query="跨源录音", source="netease")
         assert filtered["items"][0]["playback"] == "available"
         assert filtered["items"][0]["source_track_id"] == "original"
@@ -470,7 +554,8 @@ async def verify_search_and_limits(client, service):
     assert cross.status_code == 403
     untrusted = await client.post("/mcp", json=req, headers={"host": "other.example"})
     assert untrusted.status_code >= 400
-    for _ in range(56):
+    assert (await client.get("/api/agent/catalog")).status_code == 200
+    for _ in range(55):
         assert (await client.post("/mcp", json=req)).status_code == 200
     limited = await client.post("/mcp", json=req)
     assert limited.status_code == 429 and limited.headers["retry-after"] == "60"

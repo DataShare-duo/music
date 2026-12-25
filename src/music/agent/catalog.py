@@ -5,6 +5,7 @@ import logging
 import random
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlencode, urlsplit
@@ -96,6 +97,11 @@ class AgentResults(BaseModel):
     message: str = ""
 
 
+class CatalogPage(AgentResults):
+    total: int
+    playable_count: int
+
+
 class RecommendationFilters(BaseModel):
     scene: Preference = ""
     genre: Preference = ""
@@ -105,6 +111,16 @@ class RecommendationFilters(BaseModel):
 
 class AgentRecommendation(AgentResults):
     follow_up: RecommendationFilters | None = None
+
+
+def manifest_version(root: Path | None) -> tuple[int, int, int] | None:
+    if root is None:
+        return None
+    try:
+        info = (root / "manifest.json").stat()
+    except FileNotFoundError:
+        return None
+    return info.st_ino, info.st_mtime_ns, info.st_size
 
 
 def read_media(root: Path | None) -> dict[tuple[str, str], LocalAudio]:
@@ -176,15 +192,36 @@ class AgentCatalog:
             or parts.username is not None
         ):
             raise ValueError("MUSIC_MCP_PUBLIC_ORIGIN 必须是站点来源")
-        self.media = read_media(media_dir)
-        self.library_titles: dict[str, list[LocalAudio]] = {}
-        for audio in self.media.values():
+        self.media_dir = media_dir
+        self.media_lock = asyncio.Lock()
+        self.media_version = manifest_version(media_dir)
+        self._index_media(read_media(media_dir))
+
+    def _index_media(self, files: dict[tuple[str, str], LocalAudio]) -> None:
+        titles: dict[str, list[LocalAudio]] = {}
+        for audio in files.values():
             if audio.entry.source == "library" and audio.duration > 0:
-                self.library_titles.setdefault(canonical_title(audio.entry.title), []).append(audio)
+                titles.setdefault(canonical_title(audio.entry.title), []).append(audio)
+        self.media = files
+        self.library_titles = titles
+
+    async def _refresh_media(self) -> None:
+        # Publish the new index only after the whole replacement manifest is readable.
+        async with self.media_lock:
+            try:
+                version = manifest_version(self.media_dir)
+                if version == self.media_version:
+                    return
+                files = await asyncio.to_thread(read_media, self.media_dir)
+            except (ValueError, OSError):
+                logger.warning("试听清单更新失败，继续使用上次成功加载的录音")
+                return
+            self._index_media(files)
+            self.media_version = version
 
     def _file(self, key: tuple[str, str]) -> LocalAudio | None:
         audio = self.media.get(key)
-        if audio and audio.duration > 0 and audio.path.is_file():
+        if audio and audio.duration > 0 and audio.path.is_file() and not audio.path.is_symlink():
             return audio
         return None
 
@@ -208,7 +245,7 @@ class AgentCatalog:
                 entry.artist,
                 duration=candidate.duration,
             )
-            if same_recording(original, recording) and candidate.path.is_file():
+            if same_recording(original, recording) and self._file(entry.key):
                 return candidate
         return None
 
@@ -237,7 +274,11 @@ class AgentCatalog:
         )
 
     def collect(
-        self, rows: Iterable[MediaEntry | Song | SongView], *, include_unverified: bool = False
+        self,
+        rows: Iterable[MediaEntry | Song | SongView],
+        *,
+        include_unverified: bool = False,
+        include_catalog: bool = False,
     ) -> list[AgentSong]:
         sources = set(self.service.source_names) | {"library"}
         tracks = {}
@@ -247,7 +288,10 @@ class AgentCatalog:
             audio = self._file((row.source, row.source_track_id))
             if not audio and isinstance(row, Song):
                 audio = self._recording(row)
-            if not audio and not include_unverified:
+            # Song rows come from song_query(). A metadata search or a broken
+            # manifest entry alone is never evidence of a verified recording.
+            verified = include_catalog and isinstance(row, Song)
+            if not (audio or verified or include_unverified):
                 continue
             try:
                 song = self.song(row, audio)
@@ -256,7 +300,8 @@ class AgentCatalog:
             identity = recording_key(row) if isinstance(row, Song) else song.key
             if audio:
                 identity = audio.entry.key
-            tracks.setdefault(identity, song)
+            if identity not in tracks or (audio and tracks[identity].playback != "available"):
+                tracks[identity] = song
         return list(tracks.values())
 
     async def verified_matches(
@@ -266,9 +311,11 @@ class AgentCatalog:
         source: str = "all",
         artist: str = "",
         prefer: str = "",
+        include_catalog: bool = False,
     ) -> list[AgentSong]:
+        await self._refresh_media()
         words = [term.split() for term in dict.fromkeys(clean(term).casefold() for term in terms)]
-        rows: list[MediaEntry | Song] = list(self.local_entries(source))
+        rows: list[Song] = []
         if source != "library":
             query = self.service.song_query().options(
                 load_only(
@@ -298,7 +345,7 @@ class AgentCatalog:
 
         # Keep the original matches ahead of supplemental terms and break ties by stable input order.
         ranked = []
-        for row in rows:
+        for row in chain(self.local_entries(source), rows):
             if artist and artist not in row.artist.casefold():
                 continue
             tags = row.tags if isinstance(row, MediaEntry) else []
@@ -308,7 +355,23 @@ class AgentCatalog:
                     ranked.append((index, prefer not in text, row))
                     break
         ranked.sort(key=lambda item: item[:2])
-        return self.collect(row for _, _, row in ranked)
+        return self.collect((row for _, _, row in ranked), include_catalog=include_catalog)
+
+    async def catalog_page(self, query: str, source: str, page: int) -> CatalogPage:
+        songs = await self.verified_matches([query], source=source, include_catalog=True)
+        total = len(songs)
+        playable = sum(song.playback == "available" for song in songs)
+        start = (page - 1) * 20
+        items = songs[start : start + 20]
+        return CatalogPage(
+            items=items,
+            page=page,
+            status="ready" if items else "empty",
+            has_more=start + 20 < total,
+            total=total,
+            playable_count=playable,
+            message=f"曲库共 {total} 首，其中 {playable} 首可在播放器内播放",
+        )
 
     def local_entries(self, source: str) -> Iterable[MediaEntry]:
         for audio in self.media.values():
@@ -332,6 +395,7 @@ class AgentCatalog:
                 has_more=len(songs) > start + 20,
                 message="" if items else NO_PLAYABLE_TRACKS,
             )
+        await self._refresh_media()
         words = query.casefold().split()
         matches = []
         for entry in self.local_entries(source):
@@ -422,6 +486,7 @@ class AgentCatalog:
         return AgentRecommendation(items=items, message=message)
 
     async def lookup(self, tracks: list[TrackKey]) -> list[AgentSong]:
+        await self._refresh_media()
         keys = list(dict.fromkeys(track.key for track in tracks))
         found: dict[tuple[str, str], MediaEntry | Song] = {}
         for key in keys:
@@ -436,6 +501,7 @@ class AgentCatalog:
         return self.collect(found[key] for key in keys if key in found)
 
     async def track(self, key: TrackKey) -> tuple[AgentSong | None, LocalAudio | None]:
+        await self._refresh_media()
         audio = self._file(key.key)
         if audio:
             return self.song(audio.entry, audio), audio
