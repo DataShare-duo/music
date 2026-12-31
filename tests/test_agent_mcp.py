@@ -500,7 +500,14 @@ async def test_catalog_only_tracks_have_details_but_never_fill_a_playlist(tmp_pa
 
 
 async def test_matching_recording_is_shared_across_source_ids_without_duplicate_rows(tmp_path):
-    media = [{"source_track_id": "match", "title": "合并测试", "artist": "录音歌手"}]
+    media = [
+        {
+            "source_track_id": "match",
+            "title": "合并测试",
+            "artist": "录音歌手",
+            "downloadable": True,
+        }
+    ]
     async with system(tmp_path, media) as (client, service, _):
         ids = await service.upsert_tracks(
             [
@@ -531,6 +538,13 @@ async def test_matching_recording_is_shared_across_source_ids_without_duplicate_
         assert media.status_code == 206 and media.content == b"RIFF"
         assert (await client.get("/mcp-media/netease/live")).status_code == 404
         assert (await client.get("/mcp-media/netease/other")).status_code == 404
+
+        direct = "/api/song-downloads/netease/same"
+        assert (await client.get(direct + "/info")).json()["file_name"] == "合并测试 - 录音歌手.wav"
+        download = await client.get(direct, headers={"range": "bytes=0-3"})
+        assert download.status_code == 206 and download.content == b"RIFF"
+        assert (await client.head("/api/song-downloads/netease/live")).status_code == 404
+        assert (await client.head("/api/song-downloads/netease/other")).status_code == 404
 
 
 async def test_verified_fallback_source_uses_one_shared_recording(tmp_path):

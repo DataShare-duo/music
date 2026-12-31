@@ -37,27 +37,21 @@ async function choose() {
 
 const reload = () => void load(1)
 onMounted(() => {
-  if (downloads.local) window.addEventListener('pywebviewready', reload, { once: true })
+  window.addEventListener('pywebviewready', reload, { once: true })
   reload()
 })
 onUnmounted(() => window.removeEventListener('pywebviewready', reload))
 </script>
 
 <template>
-  <section
-    v-if="downloads.local || recordings.length || page > 1"
-    class="recordings"
-    aria-labelledby="recordings-title"
-  >
+  <section class="recordings" aria-labelledby="recordings-title">
     <header>
-      <h2 id="recordings-title">{{ downloads.local ? '本地曲库' : '可下载录音' }}</h2>
-      <button v-if="downloads.local" class="outline" :disabled="busy" @click="choose">
+      <h2 id="recordings-title">本地曲库</h2>
+      <button class="outline" :disabled="busy" @click="choose">
         {{ configured ? '更换或刷新曲库' : '选择本地曲库' }}
       </button>
     </header>
-    <p v-if="downloads.local && configured && !recordings.length && !busy && !error">
-      该目录没有可读取的音频文件
-    </p>
+    <p v-if="configured && !recordings.length && !busy && !error">该目录没有可读取的音频文件</p>
     <ul v-if="recordings.length">
       <li v-for="song in recordings" :key="song.source + ':' + song.source_track_id">
         <div>

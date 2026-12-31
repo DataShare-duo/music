@@ -75,13 +75,13 @@ async function rendered() {
   await nextTick()
 }
 
-it('downloads a Web song with its original filename and leaves playback alone', async () => {
+it('downloads from Web discovery without showing a recordings shelf', async () => {
   app.unmount()
   const selected = { ...track, source: 'kuwo' as const }
   const request = '/song-downloads/kuwo/1/info'
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === request) return { file_name: '测试歌曲.flac' }
-    if (path === '/song-downloads?page=1') return { recordings: [], has_more: false }
+    if (path === '/song-downloads?page=1') return { recordings: [selected], has_more: false }
     if (path === '/account/auth/session') return { email: null }
     return { ...list, items: [selected] }
   })
@@ -95,6 +95,8 @@ it('downloads a Web song with its original filename and leaves playback alone', 
   app = createApp(App, { desktop: true, cloud: true }).use(pinia)
   app.mount(root)
   await rendered()
+  expect(root.querySelector('.recordings')).toBeNull()
+  expect(vi.mocked(api)).not.toHaveBeenCalledWith('/song-downloads?page=1')
   const row = root.querySelector<HTMLButtonElement>('.tr .song-download')!
   row.click()
   await rendered()
@@ -105,7 +107,7 @@ it('downloads a Web song with its original filename and leaves playback alone', 
   row.click()
   await rendered()
   expect(save).toHaveBeenCalledTimes(1)
-  expect(root.querySelector('.download-notice')?.textContent).toContain('暂无可下载文件')
+  expect(root.querySelector('.download-notice')?.textContent).toContain('听见暂无这首歌的下载文件')
 })
 
 it('uses the Windows file picker bridge for both the local library and downloads', async () => {
@@ -121,6 +123,7 @@ it('uses the Windows file picker bridge for both the local library and downloads
     app = createApp(App, { desktop: true, cloud: true, local: true }).use(createPinia())
     app.mount(root)
     await rendered()
+    expect(root.querySelector('#recordings-title')?.textContent).toBe('本地曲库')
     expect(local_downloads).toHaveBeenCalledWith(1)
     root.querySelector<HTMLButtonElement>('.tr .song-download')!.click()
     await rendered()

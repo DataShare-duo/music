@@ -72,14 +72,17 @@ export const useDownloads = defineStore('downloads', () => {
       link.remove()
       report('已交给系统下载 · ' + track.title)
     } catch (error) {
-      report(error instanceof ApiError ? error.message : '无法获取下载文件，请稍后重试')
+      if (!local.value && error instanceof ApiError && error.code === 'download_unavailable') {
+        report('听见暂无这首歌的下载文件')
+      } else {
+        report(error instanceof ApiError ? error.message : '无法获取下载文件，请稍后重试')
+      }
     } finally {
       pending.value = ''
     }
   }
 
   async function recordings(page: number): Promise<RecordingPage> {
-    if (!local.value) return api<RecordingPage>('/song-downloads?page=' + page)
     const data = await desktopBridge()?.local_downloads(page)
     if (!data) return { recordings: [], has_more: false }
     if (data.error) throw new ApiError('local_library', data.error)

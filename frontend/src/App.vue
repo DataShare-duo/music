@@ -552,7 +552,7 @@ onUnmounted(() => {
             <SongDownload v-if="cloud" :track="song" />
           </div>
         </section>
-        <DownloadShelf v-if="cloud && mode === 'home'" />
+        <DownloadShelf v-if="local && mode === 'home'" />
         <section v-if="browsing" class="songs">
           <div class="heading">
             <div>
