@@ -14,7 +14,10 @@ type Track = {
 const audio = document.querySelector<HTMLAudioElement>('#audio')!
 const list = document.querySelector<HTMLUListElement>('#tracks')!
 const status = document.querySelector<HTMLParagraphElement>('#status')!
-const app = new App({ name: 'tingjian-player', version: '1.0.0' })
+const app = new App({ name: 'tingjian-player', version: '1.1.0' })
+
+let playlist: { track: Track; web: URL }[] = []
+let current = -1
 
 function text<K extends keyof HTMLElementTagNameMap>(tag: K, value: string) {
   const element = document.createElement(tag)
@@ -22,12 +25,31 @@ function text<K extends keyof HTMLElementTagNameMap>(tag: K, value: string) {
   return element
 }
 
-async function play(track: Track, web: URL) {
+function mediaUrl(track: Track, web: URL) {
+  return new URL(`/mcp-media/${track.source}/${track.source_track_id}`, web.origin)
+}
+
+function markCurrent() {
+  list.querySelectorAll('li').forEach((row, index) => {
+    row.classList.toggle('playing', index === current)
+  })
+}
+
+async function playAt(index: number) {
+  if (index < 0 || index >= playlist.length) {
+    current = -1
+    markCurrent()
+    status.textContent = playlist.length ? '歌单已播放完毕' : '暂无可播放歌曲'
+    return
+  }
+  const entry = playlist[index]
+  current = index
+  markCurrent()
   audio.hidden = false
-  const media = new URL(`/mcp-media/${track.source}/${track.source_track_id}`, web.origin)
+  const media = mediaUrl(entry.track, entry.web)
   if (audio.src !== media.href) audio.src = media.href
-  audio.setAttribute('aria-label', `播放 ${track.title}`)
-  status.textContent = track.title
+  audio.setAttribute('aria-label', `播放 ${entry.track.title}`)
+  status.textContent = entry.track.title
   try {
     await audio.play()
   } catch (error) {
@@ -61,6 +83,8 @@ function render(tracks: Track[], message: string) {
     audio.load()
   }
   audio.hidden = true
+  current = -1
+  playlist = []
   list.replaceChildren()
   for (const track of tracks) {
     if (
@@ -88,6 +112,9 @@ function render(tracks: Track[], message: string) {
     )
       continue
 
+    const index = playlist.length
+    playlist.push({ track, web })
+
     const row = document.createElement('li')
     const label = document.createElement('div')
     label.className = 'track'
@@ -100,7 +127,7 @@ function render(tracks: Track[], message: string) {
     const button = text('button', '播放')
     button.type = 'button'
     button.setAttribute('aria-label', `播放 ${track.title}`)
-    button.addEventListener('click', () => void play(track, web))
+    button.addEventListener('click', () => void playAt(index))
     actions.append(button)
     actions.append(openLink('在听见中打开', web, () => audio.pause()))
     if (track.downloadable) {
@@ -113,6 +140,7 @@ function render(tracks: Track[], message: string) {
     row.append(label, actions)
     list.append(row)
   }
+  markCurrent()
   status.textContent =
     message || (list.children.length ? `${list.children.length} 首歌曲` : '暂无可播放歌曲')
 }
@@ -131,6 +159,9 @@ app.ontoolcancelled = () => {
 }
 audio.addEventListener('error', () => {
   if (audio.hasAttribute('src')) status.textContent = '当前无法起播，可以在听见中打开'
+})
+audio.addEventListener('ended', () => {
+  void playAt(current + 1)
 })
 void app.connect().catch(() => {
   status.textContent = '播放器暂不可用，可以使用听见网页链接'
