@@ -95,7 +95,7 @@ class FakeProxy:
         self.calls, self.streams, self.statuses = [], [], []
         self.custom_headers = None
 
-    async def open(self, url, headers, range_header):
+    async def open(self, url, headers, range_header=None, *, https_only=False):
         self.calls.append((url, range_header))
         stream = FakeStream(
             self.statuses.pop(0) if self.statuses else 200, headers=self.custom_headers
@@ -581,3 +581,49 @@ async def test_openapi_credits_project_author(system):
     info = (await client.get("/openapi.json")).json()["info"]
     assert info["contact"]["name"] == "DataShare"
     assert str(info["contact"]["url"]).rstrip("/") == "https://github.com/DataShare-duo/music"
+
+
+async def test_online_download_streams_the_verified_playback_url(system):
+    client, service, providers, proxy = system
+    ids = await service.upsert_tracks(
+        [Track("netease", "online-1", "在线歌曲", "在线歌手", duration=90)], verify=False
+    )
+    async with service.db.sessions() as db:
+        await db.execute(
+            update(Song)
+            .where(Song.id.in_(ids))
+            .values(
+                verification_state="available",
+                verified_track={
+                    "source": "netease",
+                    "source_track_id": "online-1",
+                    "title": "在线歌曲",
+                    "artist": "在线歌手",
+                    "album": "测试专辑",
+                    "cover_url": "",
+                    "duration": 90,
+                    "source_page_url": None,
+                },
+                audio_duration=90,
+            )
+        )
+        await db.commit()
+
+    info = await client.get("/api/song-downloads/netease/online-1/info")
+    assert info.status_code == 200, info.text
+    assert info.json()["file_name"] == "在线歌曲 - 在线歌手.mp3"
+    assert info.json()["media_type"] == "audio/mpeg"
+    assert info.json()["size"] == len(b"ID3test-audio")
+    assert len(providers.resolutions) == 1
+
+    download = await client.get("/api/song-downloads/netease/online-1")
+    assert download.status_code == 200, download.text
+    assert download.content == b"ID3test-audio"
+    assert download.headers["content-type"] == "audio/mpeg"
+    assert "attachment" in download.headers["content-disposition"]
+    assert len(providers.resolutions) == 2
+    assert all(stream.closed for stream in proxy.streams)
+
+    missing = await client.get("/api/song-downloads/netease/not-a-song/info")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "download_unavailable"

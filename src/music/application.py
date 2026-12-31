@@ -177,12 +177,14 @@ def create_app(
         app.include_router(router)
         app.include_router(native_router)
 
+    from music.api.downloads import download_router
+
+    catalog = None
     if settings.mobile_public or settings.mcp_enabled or settings.mcp_media_dir is not None:
         from music.agent.catalog import AgentCatalog
-        from music.api.downloads import download_router
 
         catalog = AgentCatalog(service, settings.mcp_public_origin, settings.mcp_media_dir)
-        app.include_router(download_router(catalog))
+    app.include_router(download_router(service, audio_proxy, catalog))
 
     if settings.mcp_enabled:
         from music.agent.server import agent_transport

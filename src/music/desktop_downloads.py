@@ -9,9 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import mutagen
+import requests
 
 from music.agent.catalog import AUDIO_TYPES, read_media
 from music.api.downloads import PAGE_SIZE, download_name
@@ -89,7 +90,9 @@ def atomic_output(target: Path):
 class DesktopDownloads:
     def __init__(self, window, url: str, config: Path):
         self.window = window
-        self.origin = urlsplit(url).netloc
+        parsed = urlsplit(url)
+        self.origin = parsed.netloc
+        self.base_url = f"{parsed.scheme}://{parsed.netloc}"
         self.config = config
         self.root = None
         self.recordings: list[Recording] = []
@@ -187,6 +190,53 @@ class DesktopDownloads:
         ]
         return matches[0] if len(matches) == 1 else None
 
+    def _download_path(self, source, track_id) -> str:
+        return (
+            self.base_url
+            + "/api/song-downloads/"
+            + quote(str(source), safe="")
+            + "/"
+            + quote(str(track_id), safe="")
+        )
+
+    def _save_online(self, source, track_id):
+        from webview import FileDialog
+
+        try:
+            info_response = requests.get(
+                self._download_path(source, track_id) + "/info", timeout=(10, 20)
+            )
+        except requests.RequestException:
+            return {"error": "本地下载服务未就绪，请稍后重试"}
+        if info_response.status_code != 200:
+            try:
+                message = info_response.json().get("error", {}).get("message")
+            except (ValueError, AttributeError):
+                message = None
+            return {"error": message or "这首歌暂无可下载文件"}
+        try:
+            file_name = info_response.json()["file_name"]
+        except (ValueError, KeyError):
+            return {"error": "下载文件信息无效"}
+        targets = self.window.create_file_dialog(FileDialog.SAVE, save_filename=file_name)
+        if not targets:
+            return {}
+        target = Path(targets[0])
+        try:
+            with requests.get(
+                self._download_path(source, track_id), stream=True, timeout=(10, 120)
+            ) as response:
+                response.raise_for_status()
+                with atomic_output(target) as output:
+                    for chunk in response.iter_content(65536):
+                        if chunk:
+                            output.write(chunk)
+        except requests.RequestException:
+            return {"error": "下载失败，请稍后重试"}
+        except OSError:
+            return {"error": "无法保存文件，请检查目标目录和可用空间"}
+        return {"saved": True}
+
     def save_local_song(self, source, track_id, title, artist, duration):
         if not self._is_desktop():
             return {"error": "请从听见桌面窗口操作"}
@@ -200,11 +250,9 @@ class DesktopDownloads:
             return {"error": "歌曲信息无效"}
         with self.lock:
             self._load_library()
-            if self.root is None:
-                return {"error": "请在首页选择本地曲库"}
             recording = self._find(source, track_id, title, artist, duration)
             if recording is None:
-                return {"error": "本地曲库没有匹配的音频文件"}
+                return self._save_online(source, track_id)
             name = download_name(recording.title, recording.artist, recording.path.suffix)
             targets = self.window.create_file_dialog(FileDialog.SAVE, save_filename=name)
             if not targets:
