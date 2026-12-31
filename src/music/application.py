@@ -103,7 +103,7 @@ def create_app(
 
     app = FastAPI(
         title="听见 · 个人音乐空间",
-        version="0.5.0",
+        version="0.6.0",
         contact={"name": __author__, "url": "https://github.com/DataShare-duo/music"},
         openapi_url=None if settings.mobile_public else "/openapi.json",
         lifespan=lifespan,

@@ -8,15 +8,15 @@
 
 ### 客户端下载
 
-Windows、Android 和鸿蒙安装包见 [GitHub Release v0.5.0](https://github.com/DataShare-duo/music/releases/tag/v0.5.0)
+Windows、Android 和鸿蒙安装包见 [GitHub Release v0.6.0](https://github.com/DataShare-duo/music/releases/tag/v0.6.0)
 
 | 平台 | 安装包 | 使用条件 |
 | ---- | ------ | -------- |
-| Windows 11 x64 | [Windows v0.5.0 EXE](https://github.com/DataShare-duo/music/releases/download/v0.5.0/Tingjian-Windows-x64-v0.5.0.exe) | 需要 WebView2 Runtime |
-| Android 8.0 及以上 | [Android v0.5.0 APK](https://github.com/DataShare-duo/music/releases/download/v0.5.0/Tingjian-Android-v0.5.0-test.apk) | 已签名测试包，也适用于支持 APK 的鸿蒙设备 |
-| 鸿蒙 5 / 6 | [鸿蒙 v0.5.0 HAP](https://github.com/DataShare-duo/music/releases/download/v0.5.0/Tingjian-HarmonyOS-v0.5.0-unsigned.hap) | 未签名测试包，需完成测试设备的调试签名后安装 |
+| Windows 11 x64 | [Windows v0.6.0 EXE](https://github.com/DataShare-duo/music/releases/download/v0.6.0/Tingjian-Windows-x64-v0.6.0.exe) | 需要 WebView2 Runtime |
+| Android 8.0 及以上 | [Android v0.6.0 APK](https://github.com/DataShare-duo/music/releases/download/v0.6.0/Tingjian-Android-v0.6.0-test.apk) | 已签名测试包，也适用于支持 APK 的鸿蒙设备 |
+| 鸿蒙 5 / 6 | [鸿蒙 v0.6.0 HAP](https://github.com/DataShare-duo/music/releases/download/v0.6.0/Tingjian-HarmonyOS-v0.6.0-unsigned.hap) | 未签名测试包，需完成测试设备的调试签名后安装 |
 
-### Windows 桌面版 v0.5.0
+### Windows 桌面版 v0.6.0
 
 - 支持在酷我、网易云、酷狗、Audius 和 Free Music Archive 搜索并播放歌曲，访客可直接使用
 - 使用与 Web、Android 和鸿蒙共用的邮箱账号，同步头像、收藏、喜欢、最近播放和搜索历史
@@ -25,7 +25,7 @@ Windows、Android 和鸿蒙安装包见 [GitHub Release v0.5.0](https://github.c
 - 登录后从托盘退出并重新打开，应用会恢复有效会话
 - 从 v0.1.1 升级后，登录并在「我的音乐空间」选择「导入本机记录」，可合并旧版个人数据
 
-[查看 v0.5.0 源码](https://github.com/DataShare-duo/music/tree/v0.5.0) · [构建与升级说明](docs/desktop.md) · [下载旧版 v0.1.1 预览包](https://github.com/DataShare-duo/music/releases/download/v0.1.1/Tingjian-Windows-x64-v0.1.1.exe)
+[查看 v0.6.0 源码](https://github.com/DataShare-duo/music/tree/v0.6.0) · [构建与升级说明](docs/desktop.md) · [下载旧版 v0.1.1 预览包](https://github.com/DataShare-duo/music/releases/download/v0.1.1/Tingjian-Windows-x64-v0.1.1.exe)
 
 在装有 WebView2 Runtime 的 Windows 11 x64 上双击 `听见音乐.exe` 启动，点击关闭或最小化会隐藏到系统托盘并继续播放。退出或升级前，请先在托盘菜单选择「退出」
 
