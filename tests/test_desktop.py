@@ -2,6 +2,7 @@ import asyncio
 import base64
 import sqlite3
 import sys
+import wave
 from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -11,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 
 from music.core.config import ROOT
 from music.desktop import create_desktop_app, show_window
+from music.desktop_downloads import DesktopDownloads
 
 
 def test_window_close_hides_until_tray_exit(tmp_path, monkeypatch):
@@ -58,6 +60,48 @@ def test_window_close_hides_until_tray_exit(tmp_path, monkeypatch):
     show_window("http://127.0.0.1:12345", tmp_path)
     tray.run.assert_called_once_with()
     tray.stop.assert_called_once_with()
+    assert [method.__name__ for method in window.expose.call_args.args] == [
+        "choose_download_library",
+        "local_downloads",
+        "save_local_song",
+    ]
+
+
+def test_windows_download_saves_selected_recording_locally(tmp_path, monkeypatch):
+    root = tmp_path / "授权录音"
+    root.mkdir()
+    source = root / "示例.wav"
+    with wave.open(str(source), "wb") as fixture:
+        fixture.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        fixture.writeframes(bytes(3200))
+    config = tmp_path / "download-library.json"
+    target = tmp_path / "本地保存.wav"
+    url = "http://127.0.0.1:12345"
+    window = Mock(get_current_url=Mock(return_value=url + "/"))
+    window.create_file_dialog.side_effect = [(str(root),), None, (str(target),)]
+    monkeypatch.setitem(
+        sys.modules, "webview", SimpleNamespace(FileDialog=SimpleNamespace(FOLDER=20, SAVE=30))
+    )
+
+    desktop = DesktopDownloads(window, url, config)
+    assert not desktop.local_downloads(1)["configured"]
+    assert desktop.choose_download_library()["saved"]
+    reopened = DesktopDownloads(window, url, config)
+    (recording,) = reopened.local_downloads(1)["recordings"]
+    args = (
+        recording["source"],
+        recording["source_track_id"],
+        recording["title"],
+        recording["artist"],
+        recording["duration"],
+    )
+    assert reopened.save_local_song(*args) == {}
+    assert not target.exists()
+    assert reopened.save_local_song(*args) == {"saved": True}
+    assert target.read_bytes() == source.read_bytes()
+    assert reopened.save_local_song("kuwo", "unmapped", "别的歌曲", "测试歌手", 180)["error"]
+    window.get_current_url.return_value = "https://example.test/"
+    assert reopened.local_downloads(1)["error"]
 
 
 async def test_desktop_build_serves_same_origin_and_migrates_its_own_database(tmp_path, monkeypatch):

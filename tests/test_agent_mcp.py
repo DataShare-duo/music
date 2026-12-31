@@ -3,7 +3,7 @@ import json
 import wave
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
 import pytest
@@ -247,6 +247,36 @@ async def verify_remote_tools(client):
     assert media.headers["content-type"] == "audio/wav"
     assert (await client.get("/mcp-media/library/broken")).status_code == 404
     assert (await client.get("/mcp-media/netease/home-1")).status_code == 404
+
+
+async def test_download_uses_only_enabled_library_files(tmp_path):
+    shared = {
+        "source_track_id": "download",
+        "title": "听见：测试/曲目",
+        "downloadable": True,
+    }
+    async with system(tmp_path, [shared]) as (client, _, _):
+        listing = (await client.get("/api/song-downloads")).json()
+        assert [row["source_track_id"] for row in listing["recordings"]] == ["download"]
+        path = "/api/song-downloads/library/download"
+        info = (await client.get(path + "/info")).json()
+        assert info["file_name"] == "听见：测试_曲目 - 测试歌手.wav"
+        assert info["media_type"] == "audio/wav"
+        head = await client.head(path)
+        assert head.status_code == 200 and not head.content
+        assert head.headers["content-length"] == str(info["size"])
+        assert unquote(head.headers["content-disposition"]).endswith(info["file_name"])
+        media = await client.get(path, headers={"range": "bytes=0-3"})
+        assert media.status_code == 206 and media.content == b"RIFF"
+        assert "下载录音" in (await client.get("/listen?s=library&t=download")).text
+
+        assert (await client.head("/mcp-media/library/demo")).status_code == 200
+        for unavailable in ("library/demo", "library/broken", "netease/home-1"):
+            response = await client.get("/api/song-downloads/" + unavailable + "/info")
+            assert response.status_code == 404
+            assert response.json()["error"]["code"] == "download_unavailable"
+        assert (await client.get("/api/song-downloads?page=0")).status_code == 422
+        assert (await client.get("/api/song-downloads/library/has%20space/info")).status_code == 422
 
 
 async def test_random_playlist_only_returns_available_tracks_and_handles_removed_files(tmp_path):

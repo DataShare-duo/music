@@ -92,6 +92,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
     var showQueue by remember { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
     fun notify(text: String) { notification = text }
+    val downloads = rememberSongDownloads(::notify)
     fun action(work: suspend () -> Unit) {
         ui.launch {
             try { work() }
@@ -198,7 +199,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
             containerColor = Paper, snackbarHost = { SnackbarHost(snack) },
             bottomBar = {
                 if (screen != "player") Column {
-                    engine.current?.let { MiniPlayer(engine, it, ::openPlayer) }
+                    engine.current?.let { MiniPlayer(engine, it, downloads, ::openPlayer) }
                     if (engine.current == null && engine.message.isNotBlank() && screen in setOf("home", "search")) {
                         Text(engine.message, Modifier.fillMaxWidth().background(Sage).padding(12.dp), style = MaterialTheme.typography.bodySmall)
                     }
@@ -255,6 +256,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
                                     Text("按歌名或歌手搜索", Modifier.padding(start = 7.dp))
                                 }
                             }
+                            item { DownloadShelf(downloads) }
                             item {
                                 MoodChoices("此刻想听什么", ::search)
                             }
@@ -316,7 +318,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
                         }
                         if (error.isNotBlank()) item { Text(error, color = Pine); TextButton({ version++ }) { Text("重试") } }
                         items(songs, key = { it.key }) { song ->
-                            SongRow(song, engine.current?.key == song.key) {
+                            SongRow(song, engine.current?.key == song.key, downloads) {
                                 if (engine.current?.key == song.key) engine.toggle() else engine.play(song, songs)
                             }
                         }
@@ -333,10 +335,10 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
                         if (screen == "home") item { Text("作者 · DataShare", color = Muted, style = MaterialTheme.typography.bodySmall) }
                     }
                     "mine" -> AccountScreen(engine, { screen = "diagnostics" }, ::action,
-                        { value -> copy(value) }) { song, list -> engine.play(song, list) }
+                        { value -> copy(value) }, downloads) { song, list -> engine.play(song, list) }
                     "diagnostics" -> Diagnostics(engine, ::action)
                     "player" -> engine.current?.let { song ->
-                        FullPlayer(engine, song, { screen = previous }, { showQueue = true },
+                        FullPlayer(engine, song, downloads, { screen = previous }, { showQueue = true },
                             { toggleMark("favorite", song) }, { toggleMark("like", song) }, { share(song.share()) },
                             { copy(song.share()) })
                     }
@@ -345,6 +347,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
                         Text(song.title, style = MaterialTheme.typography.headlineMedium)
                         Text(song.artist)
                         Button({ engine.play(song, listOf(song)) }) { Text("验证并播放") }
+                        SongDownloadButton(song, downloads)
                         Text(engine.message)
                     }
                 }
@@ -356,7 +359,7 @@ fun ListenMusic(engine: MusicEngine, link: Uri?, visible: Boolean, share: (Strin
             text = {
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(engine.queue, key = { it.key }) { song ->
-                        SongRow(song, song.key == engine.current?.key) {
+                        SongRow(song, song.key == engine.current?.key, downloads) {
                             if (song.key != engine.current?.key) engine.play(song, engine.queue)
                             showQueue = false
                         }
@@ -395,24 +398,67 @@ private fun Cover(song: Song, size: Int) {
 }
 
 @Composable
-private fun SongRow(song: Song, selected: Boolean, play: () -> Unit) {
-    Surface(onClick = play, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+private fun SongRow(song: Song, selected: Boolean, downloads: SongDownloads, play: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
         color = if (selected) Sage else Color.White, border = BorderStroke(1.dp, Line)) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(song, 44)
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(song.title, style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(song.artist + " · " + song.sourceName, color = Muted,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).clickable(onClick = play).padding(9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Cover(song, 44)
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(song.title, style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist + " · " + song.sourceName, color = Muted,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Filled.PlayArrow, null, Modifier.size(22.dp), tint = Pine)
             }
-            Icon(Icons.Filled.PlayArrow, null, Modifier.size(22.dp), tint = Pine)
+            SongDownloadButton(song, downloads)
         }
     }
 }
 
 @Composable
-private fun MiniPlayer(engine: MusicEngine, song: Song, open: () -> Unit) {
+private fun DownloadShelf(downloads: SongDownloads) {
+    var page by remember { mutableIntStateOf(1) }
+    var revision by remember { mutableIntStateOf(0) }
+    var recordings by remember { mutableStateOf(emptyList<Song>()) }
+    var more by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(page, revision) {
+        busy = true
+        error = ""
+        try {
+            val result = downloadableSongs(page)
+            recordings = result.rows("recordings").map(Song::read)
+            more = result.optBoolean("has_more")
+        } catch (problem: CancellationException) { throw problem }
+        catch (problem: Exception) { error = problem.userMessage("暂时无法加载录音") }
+        finally { busy = false }
+    }
+    if (recordings.isNotEmpty() || page > 1) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("可下载录音", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        recordings.forEach { song ->
+            Row(Modifier.fillMaxWidth().background(Sage, RoundedCornerShape(10.dp)).padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist, style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+                SongDownloadButton(song, downloads)
+            }
+        }
+        if (error.isNotEmpty()) TextButton({ revision++ }) { Text("加载失败，点击重试") }
+        if (page > 1 || more) Row {
+            TextButton({ page-- }, enabled = page > 1 && !busy) { Text("上一页") }
+            TextButton({ page++ }, enabled = more && !busy && error.isEmpty()) { Text("下一页") }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayer(engine: MusicEngine, song: Song, downloads: SongDownloads, open: () -> Unit) {
     Surface(color = Color.White, modifier = Modifier.fillMaxWidth()) {
         Column {
             LinearProgressIndicator(
@@ -432,6 +478,7 @@ private fun MiniPlayer(engine: MusicEngine, song: Song, open: () -> Unit) {
                 IconButton({ engine.step(-1) }) { Icon(painterResource(android.R.drawable.ic_media_previous), "上一首", tint = Pine) }
                 FilledIconButton(engine::toggle) { PlayControlIcon(engine.playing || engine.loading) }
                 IconButton({ engine.step(1) }) { Icon(painterResource(android.R.drawable.ic_media_next), "下一首", tint = Pine) }
+                SongDownloadButton(song, downloads)
             }
         }
     }
@@ -444,7 +491,7 @@ private fun PlayControlIcon(pausing: Boolean) {
 }
 
 @Composable
-private fun FullPlayer(engine: MusicEngine, song: Song, close: () -> Unit, queue: () -> Unit,
+private fun FullPlayer(engine: MusicEngine, song: Song, downloads: SongDownloads, close: () -> Unit, queue: () -> Unit,
                        favorite: () -> Unit, like: () -> Unit, share: () -> Unit, copy: () -> Unit) {
     var showLyrics by remember { mutableStateOf(false) }
     var drag by remember(song.key) { mutableFloatStateOf(0f) }
@@ -462,7 +509,10 @@ private fun FullPlayer(engine: MusicEngine, song: Song, close: () -> Unit, queue
             verticalAlignment = Alignment.CenterVertically) {
             TextButton(close) { Text("收起") }
             Text("正在播放", style = MaterialTheme.typography.titleSmall, color = Muted)
-            IconButton(share) { Icon(Icons.Filled.Share, "分享") }
+            Row {
+                SongDownloadButton(song, downloads)
+                IconButton(share) { Icon(Icons.Filled.Share, "分享") }
+            }
         }
         if (showLyrics) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(12.dp), state = lyricsState,
@@ -545,7 +595,7 @@ private fun clock(ms: Long): String = "%d:%02d".format(ms / 60000, ms / 1000 % 6
 
 @Composable
 private fun AccountScreen(engine: MusicEngine, diagnostics: () -> Unit, action: (suspend () -> Unit) -> Unit,
-                          copy: (String) -> Unit, play: (Song, List<Song>) -> Unit) {
+                          copy: (String) -> Unit, downloads: SongDownloads, play: (Song, List<Song>) -> Unit) {
     val account = engine.personal
     val context = LocalContext.current
     var email by remember { mutableStateOf("") }
@@ -646,7 +696,7 @@ private fun AccountScreen(engine: MusicEngine, diagnostics: () -> Unit, action: 
             items(list.drop(page * 20).take(20), key = { it.text("key") }) { entry ->
                 val song = entry.optJSONObject("song")?.let(Song::read)
                 if (song != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SongRow(song, false) { play(song, available) } }
+                    Box(Modifier.weight(1f)) { SongRow(song, false, downloads) { play(song, available) } }
                     TextButton({
                         action {
                             if (kind == "recent") account.record(kind, obj("type" to "remove", "key" to entry.text("key")))

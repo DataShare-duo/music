@@ -286,12 +286,22 @@ main {
   gap: 19px;
   margin-bottom: 34px;
 }
-.featured > button {
+.featured-card {
+  position: relative;
+  min-width: 0;
+}
+.featured-card > .song-download {
+  position: absolute;
+  right: 0;
+  bottom: -5px;
+}
+.featured-play {
   text-align: left;
   display: block;
   min-width: 0;
+  width: 100%;
 }
-.featured > button > div {
+.featured-play > div {
   position: relative;
   aspect-ratio: 1.65;
   border-radius: 10px;
@@ -303,13 +313,13 @@ main {
   height: 100%;
   object-fit: cover;
 }
-.featured > button > div:after {
+.featured-play > div:after {
   content: '';
   position: absolute;
   inset: 0;
   background: linear-gradient(transparent 40%, #111d2050);
 }
-.featured > button > div > span {
+.featured-play > div > span {
   position: absolute;
   left: 11px;
   bottom: 9px;
@@ -317,7 +327,7 @@ main {
   font-size: 19px;
   z-index: 1;
 }
-.featured > button > div > i {
+.featured-play > div > i {
   position: absolute;
   right: 10px;
   bottom: 9px;
@@ -331,19 +341,22 @@ main {
   place-items: center;
   font-style: normal;
 }
-.featured > button > b,
-.featured > button > small {
+.featured-play > b,
+.featured-play > small {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.featured > button > b {
+.featured-card:has(.song-download) .featured-play > :is(b, small) {
+  margin-right: 44px;
+}
+.featured-play > b {
   font-size: 12px;
   font-weight: 500;
   margin-top: 10px;
 }
-.featured > button > small {
+.featured-play > small {
   font-size: 10px;
   color: #9aa29c;
   margin-top: 5px;
@@ -426,7 +439,7 @@ main {
 }
 .tr {
   display: grid;
-  grid-template-columns: 41px minmax(220px, 1fr) 23% 100px 56px 37px;
+  grid-template-columns: 41px minmax(0, 1fr) 23% 100px 56px 80px;
   align-items: center;
   min-height: 69px;
   border-bottom: 1px solid #eff1ef;
@@ -503,6 +516,29 @@ main {
   height: 28px;
   border-radius: 50%;
   color: #a4b0a6;
+}
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.row-actions .row-play {
+  flex-shrink: 0;
+}
+.download-notice {
+  position: fixed;
+  z-index: 60;
+  bottom: max(146px, calc(env(safe-area-inset-bottom) + 126px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 36px);
+  background: #284b39;
+  color: white;
+  padding: 10px 16px;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px #203c2630;
+  font-size: 13px;
 }
 .empty {
   display: flex;
@@ -769,7 +805,7 @@ input[type='range'] {
     display: none;
   }
   .tr {
-    grid-template-columns: 30px minmax(0, 1fr) 88px 52px 28px;
+    grid-template-columns: 30px minmax(0, 1fr) 88px 52px 80px;
   }
 }
 @media (max-width: 580px) {
@@ -835,7 +871,7 @@ input[type='range'] {
     font-size: 8px;
   }
   .tr {
-    grid-template-columns: 25px minmax(0, 1fr) 45px 28px;
+    grid-template-columns: 25px minmax(0, 1fr) 45px 80px;
   }
   .tr.th > span:nth-child(3) {
     display: none;
@@ -970,7 +1006,7 @@ input:focus-visible {
     display: none;
   }
   .tr {
-    grid-template-columns: 35px minmax(0, 1fr) 88px 52px 32px;
+    grid-template-columns: 35px minmax(0, 1fr) 88px 52px 80px;
   }
   .player {
     grid-template-columns: 1fr minmax(240px, 350px) 100px;
@@ -1068,7 +1104,10 @@ input:focus-visible {
     font-size: 9px;
   }
   .tr {
-    grid-template-columns: 25px minmax(0, 1fr) 72px 45px 28px;
+    grid-template-columns: 22px minmax(0, 1fr) 58px 34px 78px;
+  }
+  .controls > div {
+    gap: 7px;
   }
 }
 .search-page-form {

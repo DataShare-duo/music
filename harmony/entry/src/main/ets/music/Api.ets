@@ -219,7 +219,7 @@ export function sleep(ms: number): Promise<void> {
 export class MusicApi {
   async request<T>(path: string, data?: Object, token?: string): Promise<T> {
     const request = http.createHttp();
-    const endpoint = ORIGIN + (path === '/api/health' ? '' : '/api/mobile/v1') + path;
+    const endpoint = ORIGIN + (path.startsWith('/api/') ? '' : '/api/mobile/v1') + path;
     const headers: Record<string, string> = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
     if (token) headers['Authorization'] = 'Bearer ' + token;
     try {

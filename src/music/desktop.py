@@ -25,6 +25,7 @@ from music.api.desktop_cloud import DesktopAccount
 from music.api.desktop_cloud import router as cloud_router
 from music.application import create_app, migrate
 from music.core.config import ROOT, Settings
+from music.desktop_downloads import DesktopDownloads
 from music.providers import APP_SOURCES
 
 TITLE = "听见音乐"
@@ -159,6 +160,10 @@ def show_window(url: str, data_dir: Path) -> None:
 
     icon_file = ROOT / "packaging" / "music.ico"
     window = webview.create_window(TITLE, url, width=1200, height=820, min_size=(680, 500))
+    downloads = DesktopDownloads(window, url, data_dir / "download-library.json")
+    window.expose(
+        downloads.choose_download_library, downloads.local_downloads, downloads.save_local_song
+    )
     quitting = Event()
 
     def restore_window(icon, item):

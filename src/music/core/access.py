@@ -13,6 +13,7 @@ from music.core.limits import Capacity, Lease
 
 STREAM_PATH = re.compile(r"^/api/playbacks/([^/]+)/stream$")
 MCP_MEDIA_PATH = re.compile(r"^/mcp-media/[a-z]+/[A-Za-z0-9_-]{1,100}$")
+DOWNLOAD_PATH = re.compile(r"^/api/song-downloads/[a-z]+/[A-Za-z0-9_-]{1,100}$")
 AGENT_QUERY_PATHS = {
     "/mcp",
     "/api/agent/catalog",
@@ -112,6 +113,7 @@ class AccessMiddleware:
             and method in ("GET", "HEAD")
             and MCP_MEDIA_PATH.fullmatch(path) is not None
         )
+        download = method in ("GET", "HEAD") and DOWNLOAD_PATH.fullmatch(path) is not None
         try:
             self.rates.admit((ip, "request"), self.settings.request_rate_per_minute)
             top_level_navigation = (
@@ -132,8 +134,9 @@ class AccessMiddleware:
                 self.rates.admit((ip, "auth"), 8)
             if self.settings.mcp_enabled and path in AGENT_QUERY_PATHS:
                 self.rates.admit((ip, "mcp"), 60)
+            audio_file = public_audio or download
             stream = STREAM_PATH.fullmatch(path) if method in ("GET", "HEAD") else None
-            if stream or public_audio:
+            if stream or audio_file:
                 lease = self.streams.acquire(ip, stream[1] if stream else (ip, path))
             else:
                 lease = self.requests.acquire()
@@ -208,7 +211,7 @@ class AccessMiddleware:
                     return await original_receive()
 
                 receive = replay
-            if stream or public_audio:
+            if stream or audio_file:
                 try:
                     async with asyncio.timeout(self.settings.stream_max_seconds):
                         await self.app(scope, receive, protected_send)

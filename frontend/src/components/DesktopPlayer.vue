@@ -19,6 +19,7 @@ import { sameSong, songKey } from '../desktop-songs'
 import { usePersonal, type MarkKind } from '../stores/personal'
 import { usePlayer } from '../stores/player'
 import Cover from './Cover.vue'
+import SongDownload from './SongDownload.vue'
 
 const emit = defineEmits<{ close: []; share: []; personal: [] }>()
 const player = usePlayer()
@@ -394,6 +395,7 @@ onUnmounted(() => {
         <button class="text-control" :disabled="!song" @click="emit('share')">
           <Share2 :size="22" />分享歌曲
         </button>
+        <SongDownload v-if="song" :track="song" label />
       </div>
       <div class="immersive-progress">
         <span>{{ time(player.position) }}</span>
@@ -449,21 +451,22 @@ onUnmounted(() => {
         </header>
         <div ref="queueBox" class="queue-scroll">
           <p v-if="!player.queue.length">当前没有歌曲</p>
-          <button
-            v-for="item in player.queue"
-            :key="item.id || songKey(item)"
-            class="queue-row"
-            :aria-current="sameSong(item, song)"
-            @click="selectQueueSong(item)"
-          >
-            <Cover :url="item.cover_url" :title="item.title" />
-            <span
-              ><strong>{{ item.title }}</strong
-              ><small>{{ item.artist }}</small></span
+          <div v-for="item in player.queue" :key="item.id || songKey(item)" class="queue-entry">
+            <button
+              class="queue-row"
+              :aria-current="sameSong(item, song)"
+              @click="selectQueueSong(item)"
             >
-            <span v-if="sameSong(item, song)">当前歌曲</span>
-            <Play v-else :size="16" />
-          </button>
+              <Cover :url="item.cover_url" :title="item.title" />
+              <span
+                ><strong>{{ item.title }}</strong
+                ><small>{{ item.artist }}</small></span
+              >
+              <span v-if="sameSong(item, song)">当前歌曲</span>
+              <Play v-else :size="16" />
+            </button>
+            <SongDownload :track="item" />
+          </div>
         </div>
       </section>
     </div>
@@ -743,9 +746,15 @@ onUnmounted(() => {
   min-height: 0;
   overflow: auto;
 }
+.queue-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .queue-row {
   box-sizing: border-box;
   width: 100%;
+  min-width: 0;
   display: grid;
   align-items: center;
   text-align: left;

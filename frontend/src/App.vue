@@ -36,6 +36,8 @@ import { usePlayer } from './stores/player'
 import { logoutStorageKey, usePersonal } from './stores/personal'
 import Cover from './components/Cover.vue'
 import ClientDownloads from './components/ClientDownloads.vue'
+import DownloadShelf from './components/DownloadShelf.vue'
+import SongDownload from './components/SongDownload.vue'
 import AgentConnect from './components/AgentConnect.vue'
 import CloudAccount from './components/CloudAccount.vue'
 import PlayerBar from './components/PlayerBar.vue'
@@ -44,6 +46,7 @@ import DesktopLibrary from './components/DesktopLibrary.vue'
 import DesktopPlayer from './components/DesktopPlayer.vue'
 import DesktopShare from './components/DesktopShare.vue'
 import { useDesktopMediaSession } from './media-session'
+import { useDownloads } from './stores/downloads'
 
 const props = defineProps<{ desktop?: boolean; cloud?: boolean; local?: boolean }>()
 const publicWeb = props.cloud && !props.local
@@ -57,6 +60,8 @@ function linkedPage(): LinkPage | undefined {
   if (showDownloads && path === downloadsPath) return 'downloads'
 }
 const personal = usePersonal()
+const downloads = useDownloads()
+downloads.local = !!props.local
 if (props.cloud) personal.configureCloud(props.local)
 const player = usePlayer(),
   mode = ref<'home' | 'search' | 'mine' | 'diagnostics' | LinkPage>(linkedPage() || 'home'),
@@ -480,17 +485,15 @@ onUnmounted(() => {
             <small>{{ linkedTrack.source_name }} · {{ time(linkedTrack.duration) }}</small>
             <h1>{{ linkedTrack.title }}</h1>
             <p>{{ [linkedTrack.artist, linkedTrack.album].filter(Boolean).join(' · ') }}</p>
-            <button
-              v-if="linkedTrack.playback === 'available'"
-              class="primary"
-              :disabled="player.loading"
-              @click="player.toggle()"
-            >
-              <LoaderCircle v-if="player.loading" class="spin" :size="16" />
-              <Pause v-else-if="player.playing" :size="16" fill="currentColor" />
-              <Play v-else :size="16" fill="currentColor" />
-              {{ linkedPlayLabel }}
-            </button>
+            <div v-if="linkedTrack.playback === 'available'" class="row-actions">
+              <button class="primary" :disabled="player.loading" @click="player.toggle()">
+                <LoaderCircle v-if="player.loading" class="spin" :size="16" />
+                <Pause v-else-if="player.playing" :size="16" fill="currentColor" />
+                <Play v-else :size="16" fill="currentColor" />
+                {{ linkedPlayLabel }}
+              </button>
+              <SongDownload :track="linkedTrack" label />
+            </div>
             <template v-else>
               <p>这首歌目前只有曲目信息，暂无可播放的录音</p>
               <button class="outline" @click="home">返回发现</button>
@@ -532,20 +535,24 @@ onUnmounted(() => {
           </button>
         </div>
         <section v-if="featured.length && mode === 'home'" class="featured">
-          <button v-for="(song, i) in featured" :key="song.id" @click="play(song)">
-            <div>
-              <Cover :url="song.cover_url" :title="song.title" /><span>0{{ i + 1 }}</span
-              ><i
-                ><Pause
-                  v-if="isCurrent(song) && player.playing"
-                  :size="16"
-                  fill="currentColor" /><Play v-else :size="16" fill="currentColor"
-              /></i>
-            </div>
-            <b>{{ song.title }}</b
-            ><small>{{ song.artist }}</small>
-          </button>
+          <div v-for="(song, i) in featured" :key="song.id" class="featured-card">
+            <button class="featured-play" @click="play(song)">
+              <div>
+                <Cover :url="song.cover_url" :title="song.title" /><span>0{{ i + 1 }}</span
+                ><i
+                  ><Pause
+                    v-if="isCurrent(song) && player.playing"
+                    :size="16"
+                    fill="currentColor" /><Play v-else :size="16" fill="currentColor"
+                /></i>
+              </div>
+              <b>{{ song.title }}</b
+              ><small>{{ song.artist }}</small>
+            </button>
+            <SongDownload v-if="cloud" :track="song" />
+          </div>
         </section>
+        <DownloadShelf v-if="cloud && mode === 'home'" />
         <section v-if="browsing" class="songs">
           <div class="heading">
             <div>
@@ -691,22 +698,24 @@ onUnmounted(() => {
                 ></button
               ><span class="album">{{ song.album || '—' }}</span
               ><span class="source-col">{{ songSource(song) }}</span
-              ><span>{{ song.duration ? time(song.duration) : '—' }}</span
-              ><button
-                class="row-play"
-                :aria-label="`${isCurrent(song) && player.playing ? '暂停' : '播放'} ${song.title}`"
-                @click="play(song)"
-              >
-                <LoaderCircle
-                  v-if="isCurrent(song) && player.loading"
-                  class="spin"
-                  :size="15"
-                /><Pause
-                  v-else-if="isCurrent(song) && player.playing"
-                  :size="15"
-                  fill="currentColor"
-                /><Play v-else :size="15" fill="currentColor" />
-              </button>
+              ><span>{{ song.duration ? time(song.duration) : '—' }}</span>
+              <div class="row-actions">
+                <button
+                  class="row-play"
+                  :aria-label="`${isCurrent(song) && player.playing ? '暂停' : '播放'} ${song.title}`"
+                  @click="play(song)"
+                >
+                  <LoaderCircle
+                    v-if="isCurrent(song) && player.loading"
+                    class="spin"
+                    :size="15"
+                  /><Pause
+                    v-else-if="isCurrent(song) && player.playing"
+                    :size="15"
+                    fill="currentColor"
+                  /><Play v-else :size="15" fill="currentColor" /></button
+                ><SongDownload v-if="cloud" :track="song" />
+              </div>
             </div>
           </div>
           <div
@@ -776,6 +785,7 @@ onUnmounted(() => {
       v-show="!playerOpen"
       :desktop="desktop"
       :web="publicWeb"
+      :downloads-enabled="cloud"
       @expand="playerOpen = true"
       @share="sharing = { song: player.current }"
     />
@@ -792,6 +802,7 @@ onUnmounted(() => {
       @close="sharing = undefined"
       @played="openSharedPlayer"
     />
+    <div v-if="downloads.notice" class="download-notice" role="status">{{ downloads.notice }}</div>
     <div v-if="aboutOpen" class="modal" @click.self="aboutOpen = false">
       <section role="dialog" aria-modal="true" aria-label="关于听见">
         <button aria-label="关闭说明" @click="aboutOpen = false" class="close"><X /></button

@@ -13,7 +13,8 @@ import {
 import { sourceNames, time } from '../api'
 import { usePlayer } from '../stores/player'
 import Cover from './Cover.vue'
-const props = defineProps<{ desktop?: boolean; web?: boolean }>()
+import SongDownload from './SongDownload.vue'
+const props = defineProps<{ desktop?: boolean; web?: boolean; downloadsEnabled?: boolean }>()
 const emit = defineEmits<{ expand: []; share: [] }>()
 const player = usePlayer(),
   element = ref<HTMLAudioElement>()
@@ -87,6 +88,7 @@ onUnmounted(() => player.detach())
         ><button aria-label="下一首" @click="player.next(1)" :disabled="!player.current">
           <SkipForward :size="17" />
         </button>
+        <SongDownload v-if="song && downloadsEnabled" :track="song" />
       </div>
       <label class="timeline"
         ><span>{{ time(player.position) }}</span

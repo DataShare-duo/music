@@ -15,6 +15,7 @@ import { browserSong } from '../browser-search'
 import { type MarkKind, type SongEntry, usePersonal } from '../stores/personal'
 import { usePlayer } from '../stores/player'
 import Cover from './Cover.vue'
+import SongDownload from './SongDownload.vue'
 
 const props = defineProps<{ web?: boolean }>()
 const emit = defineEmits<{ about: []; diagnostics: []; expand: [] }>()
@@ -237,6 +238,7 @@ function clearRecent() {
               <span v-else>{{ time(item.song.duration) }}</span
               ><Play :size="16" />
             </button>
+            <SongDownload :track="item.song" />
             <button
               class="library-remove"
               :aria-label="(activeTab === 'recent' ? '删除记录 ' : '取消标记 ') + item.song.title"

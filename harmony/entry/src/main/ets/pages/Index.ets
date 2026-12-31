@@ -6,6 +6,7 @@ import { fileIo, picker } from '@kit.CoreFileKit';
 import { systemShare } from '@kit.ShareKit';
 import { promptAction } from '@kit.ArkUI';
 import { Catalog, HistoryItem, HistoryOp, Lyric, ORIGIN, ProviderProgress, Song, SongData, describe } from '../music/Api';
+import { Recording, downloadableSongs, saveSong } from '../music/Download';
 import { MusicView, music } from '../music/Music';
 
 const PAPER: string = '#F8F9FA';
@@ -42,6 +43,12 @@ struct Index {
   @State private recovery: string = '';
   @State private busy: boolean = false;
   @State private health: string = '待检查';
+  @State private downloading: boolean = false;
+  @State private recordings: Recording[] = [];
+  @State private recordingPage: number = 1;
+  @State private moreRecordings: boolean = false;
+  @State private loadingRecordings: boolean = false;
+  @State private recordingError: boolean = false;
   private polling: number = -1;
   private generation: number = 0;
   private revision: number = -1;
@@ -51,7 +58,7 @@ struct Index {
   private swipeStarted: number = 0;
   private lyricScroller: Scroller = new Scroller();
 
-  aboutToAppear(): void { this.observePlayer(); this.load(false); }
+  aboutToAppear(): void { this.observePlayer(); this.load(false); void this.loadRecordings(1); }
   aboutToDisappear(): void { this.stopPoll(); }
 
   onBackPress(): boolean {
@@ -171,6 +178,35 @@ struct Index {
     }
   }
 
+  private async download(source: string, trackId: string, title: string): Promise<void> {
+    if (this.downloading) return;
+    this.downloading = true;
+    try {
+      promptAction.showToast({ message: '正在下载 · ' + title });
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      if (await saveSong(context, source, trackId)) promptAction.showToast({ message: '歌曲已保存' });
+    } catch (error) {
+      promptAction.showToast({ message: describe(error as Object) });
+    } finally {
+      this.downloading = false;
+    }
+  }
+
+  private async loadRecordings(page: number): Promise<void> {
+    this.loadingRecordings = true;
+    this.recordingError = false;
+    try {
+      const result = await downloadableSongs(page);
+      this.recordings = result.recordings;
+      this.recordingPage = page;
+      this.moreRecordings = result.has_more;
+    } catch (_) {
+      this.recordingError = true;
+    } finally {
+      this.loadingRecordings = false;
+    }
+  }
+
   private clock(value: number): string {
     const total = Math.max(0, Math.floor(value / 1000));
     return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
@@ -264,23 +300,61 @@ struct Index {
 
   @Builder
   songRow(song: Song, queue: Song[]) {
-    Row({ space: 9 }) {
-      this.cover(song, 44);
-      Column({ space: 4 }) {
-        Text(song.title).fontSize(15).fontWeight(FontWeight.Medium).fontColor(INK).maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis });
-        Text(song.artist + ' · ' + song.sourceName()).fontSize(12).fontColor(MUTED).maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis });
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start);
-      Text('▶').fontSize(15).fontColor(PINE);
-    }.width('100%').padding({ left: 10, right: 13, top: 9, bottom: 9 }).borderRadius(14)
-      .border({ width: 1, color: LINE }).backgroundColor(this.view.current?.key() === song.key() ? SAGE : SURFACE)
-      .onClick(() => {
-        if (this.showQueue) {
-          if (this.view.current?.key() !== song.key()) void music.play(song, queue);
-          this.showQueue = false;
-        } else this.play(song, queue);
-      });
+    Row({ space: 5 }) {
+      Row({ space: 9 }) {
+        this.cover(song, 44);
+        Column({ space: 4 }) {
+          Text(song.title).fontSize(15).fontWeight(FontWeight.Medium).fontColor(INK).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          Text(song.artist + ' · ' + song.sourceName()).fontSize(12).fontColor(MUTED).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start);
+        Text('▶').fontSize(15).fontColor(PINE);
+      }.layoutWeight(1).onClick(() => {
+          if (this.showQueue) {
+            if (this.view.current?.key() !== song.key()) void music.play(song, queue);
+            this.showQueue = false;
+          } else this.play(song, queue);
+        });
+      this.downloadButton(song.source, song.source_track_id, song.title);
+    }.width('100%').padding({ left: 10, right: 6, top: 7, bottom: 7 }).borderRadius(14)
+      .border({ width: 1, color: LINE }).backgroundColor(this.view.current?.key() === song.key() ? SAGE : SURFACE);
+  }
+
+  @Builder
+  downloadButton(source: string, trackId: string, title: string) {
+    Button('↓').width(44).height(44).fontSize(22).fontColor(PINE).backgroundColor(SAGE)
+      .enabled(!this.downloading).accessibilityText('下载 ' + title)
+      .onClick(() => void this.download(source, trackId, title));
+  }
+
+  @Builder
+  recordingShelf() {
+    if (this.recordings.length || this.recordingPage > 1) {
+      Column({ space: 5 }) {
+        Text('可下载录音').fontSize(18).fontWeight(FontWeight.Bold).fontColor(PINE);
+        ForEach(this.recordings, (row: Recording) => {
+          Row({ space: 8 }) {
+            Column({ space: 3 }) {
+              Text(row.title).fontSize(15).fontColor(INK).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
+              Text(row.artist).fontSize(12).fontColor(MUTED);
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start);
+            this.downloadButton(row.source, row.source_track_id, row.title);
+          }.width('100%').padding({ left: 10, right: 6 }).borderRadius(12).backgroundColor(SURFACE);
+        }, (row: Recording) => row.source + ':' + row.source_track_id);
+        if (this.recordingError) Text('暂时无法加载录音').fontSize(13).fontColor(MUTED);
+        if (this.moreRecordings || this.recordingPage > 1) {
+          Row({ space: 6 }) {
+            Button('上一页').fontColor(PINE).backgroundColor(SAGE)
+              .enabled(this.recordingPage > 1 && !this.loadingRecordings)
+              .onClick(() => void this.loadRecordings(this.recordingPage - 1));
+            Button('下一页').fontColor(PINE).backgroundColor(SAGE)
+              .enabled(this.moreRecordings && !this.loadingRecordings)
+              .onClick(() => void this.loadRecordings(this.recordingPage + 1));
+          }
+        }
+      }.width('100%').alignItems(HorizontalAlign.Start);
+    }
   }
 
   @Builder
@@ -314,6 +388,7 @@ struct Index {
             .linearGradient({ angle: 125, colors: [[SAGE, 0], ['#E3EDDF', 1]] });
           Button('按歌名或歌手搜索').width('100%').height(43).fontColor(PINE).backgroundColor(SURFACE)
             .border({ width: 1, color: LINE }).onClick(() => this.navigate('search'));
+          this.recordingShelf();
           this.moodChoices('此刻想听什么');
           Row({ space: 6 }) {
             Text('为你推荐').fontSize(20).fontWeight(FontWeight.Bold).fontColor(INK).layoutWeight(1);
@@ -495,6 +570,7 @@ struct Index {
         Blank();
         Text('正在播放').fontSize(14).fontColor(MUTED);
         Blank();
+        this.downloadButton(song.source, song.source_track_id, song.title);
         Button('分享').fontColor(PINE).backgroundColor(SAGE).onClick(() => void this.attempt(() => this.share(song.share())));
       }.width('100%');
       if (this.showLyrics) {
@@ -587,6 +663,7 @@ struct Index {
           .accessibilityText(this.view.playing || this.view.loading ? '暂停' : '播放').onClick(() => void music.toggle());
         Button('›').width(38).height(40).fontSize(24).fontColor(PINE).backgroundColor(SAGE)
           .accessibilityText('下一首').onClick(() => void music.step(1));
+        this.downloadButton(song.source, song.source_track_id, song.title);
       }.width('100%').padding({ left: 11, right: 11, top: 6, bottom: 6 });
     }.width('100%').backgroundColor(SURFACE).borderRadius(13).clip(true);
   }
@@ -622,6 +699,7 @@ struct Index {
             Button('验证并播放').backgroundColor(PINE).onClick(() => {
               if (this.view.shared) this.play(this.view.shared, [this.view.shared]);
             });
+            this.downloadButton(this.view.shared.source, this.view.shared.source_track_id, this.view.shared.title);
             Text(this.view.message);
           }.layoutWeight(1).width('100%');
         }

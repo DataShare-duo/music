@@ -47,6 +47,8 @@ Agent 与「发现音乐」共用主库的音源和验证条件，通过音源�
 
 在媒体目录放置 `manifest.json` 和经核验可公开播放的本地音频。清单是 JSON 数组，每条包含 `source`、`source_track_id`、`title`、`artist`、`duration`、`file`、`rights`、`credit` 和 `reference`，可加入 `album` 和 `tags`。将独立收录的试听文件设为 `source=library`，`duration` 使用秒，`reference` 记录授权依据。服务启动时核验音频格式及实际时长，推荐时使用 `tags` 匹配场景和曲风
 
+可以提供文件下载的录音设置 `"downloadable": true`。对应录音会在 Web 和移动端首页显示，MCP 播放器也会添加下载链接
+
 1909 年公版示例的原录音由 Thomas Edison National Historical Park 保存，馆藏编号 EDIS-SRP-0194-20。数字文件和权利说明见 [馆藏录音页面](https://commons.wikimedia.org/wiki/File:Sousa%27s_band.stars_stripes_forever.EDIS-SRP-0194-20.ogg)
 
 ## 验收

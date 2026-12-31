@@ -5,6 +5,7 @@ import { type Song } from '../api'
 import { readShareCode, restoreSong, shareCode, songKey, type SavedSong } from '../desktop-songs'
 import { usePlayer } from '../stores/player'
 import Cover from './Cover.vue'
+import SongDownload from './SongDownload.vue'
 
 const props = defineProps<{ song: SavedSong | null; wide?: boolean }>()
 const emit = defineEmits<{ close: []; played: [] }>()
@@ -107,6 +108,7 @@ async function open() {
         <textarea ref="field" :value="code" readonly rows="3" aria-label="歌曲分享码" />
         <p>好友可以在网页版或桌面版的「打开分享」里粘贴播放</p>
         <button class="primary" @click="copy"><Copy :size="16" />复制分享码</button>
+        <SongDownload :track="song" label />
       </template>
       <form v-else @submit.prevent="open">
         <textarea
@@ -135,6 +137,7 @@ async function open() {
         <button v-else class="primary" type="submit" :disabled="loading || !pasted.trim()">
           {{ loading ? '正在查找' : incoming ? '重试打开' : '打开歌曲' }}
         </button>
+        <SongDownload v-if="incoming" :track="resolved || incoming" label />
       </form>
       <p v-if="status" role="status">{{ status }}</p>
     </section>

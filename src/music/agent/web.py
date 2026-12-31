@@ -83,6 +83,8 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
                 f'<audio controls preload="none" src="/mcp-media/{s}/{t}" '
                 f'aria-label="播放 {title}"></audio><p><small>{caption}</small></p>'
             )
+            if audio.entry.downloadable:
+                body += f'<p><a href="/api/song-downloads/{s}/{t}" download>下载录音</a></p>'
         else:
             body = '<p role="status">当前暂无网页试听</p>'
         return HTMLResponse(

@@ -73,7 +73,7 @@ class MusicError(val status: Int, val code: String, message: String, val retry: 
 class MusicApi {
     suspend fun request(path: String, body: JSONObject? = null, token: String? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            val root = if (path == "/api/health") "" else "/api/mobile/v1"
+            val root = if (path.startsWith("/api/")) "" else "/api/mobile/v1"
             val connection = URL(BuildConfig.MUSIC_ORIGIN + root + path).openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10_000

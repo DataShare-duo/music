@@ -75,6 +75,71 @@ async function rendered() {
   await nextTick()
 }
 
+it('downloads a Web song with its original filename and leaves playback alone', async () => {
+  app.unmount()
+  const selected = { ...track, source: 'kuwo' as const }
+  const request = '/song-downloads/kuwo/1/info'
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === request) return { file_name: '测试歌曲.flac' }
+    if (path === '/song-downloads?page=1') return { recordings: [], has_more: false }
+    if (path === '/account/auth/session') return { email: null }
+    return { ...list, items: [selected] }
+  })
+  const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    expect(this.pathname).toBe('/api/song-downloads/kuwo/1')
+    expect(this.download).toBe('测试歌曲.flac')
+  })
+  pinia = createPinia()
+  app = createApp(App, { desktop: true, cloud: true }).use(pinia)
+  app.mount(root)
+  await rendered()
+  const row = root.querySelector<HTMLButtonElement>('.tr .song-download')!
+  row.click()
+  await rendered()
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(usePlayer(pinia).current).toBeNull()
+  expect(root.querySelector('.download-notice')?.textContent).toContain('已交给系统下载')
+  vi.mocked(api).mockRejectedValueOnce(new ApiError('download_unavailable', '这首歌暂无可下载文件'))
+  row.click()
+  await rendered()
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(root.querySelector('.download-notice')?.textContent).toContain('暂无可下载文件')
+})
+
+it('uses the Windows file picker bridge for both the local library and downloads', async () => {
+  app.unmount()
+  const local_downloads = vi.fn().mockResolvedValue({
+    configured: true,
+    recordings: [track],
+    has_more: false,
+  })
+  const save_local_song = vi.fn().mockResolvedValue({ saved: true })
+  vi.stubGlobal('pywebview', { api: { local_downloads, save_local_song } })
+  try {
+    app = createApp(App, { desktop: true, cloud: true, local: true }).use(createPinia())
+    app.mount(root)
+    await rendered()
+    expect(local_downloads).toHaveBeenCalledWith(1)
+    root.querySelector<HTMLButtonElement>('.tr .song-download')!.click()
+    await rendered()
+    expect(save_local_song).toHaveBeenCalledWith(
+      track.source,
+      track.source_track_id,
+      track.title,
+      track.artist,
+      track.duration,
+    )
+    expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith('/song-downloads'))).toBe(
+      false,
+    )
+    expect(root.querySelector('.download-notice')?.textContent).toContain('歌曲已保存')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 describe('full-only discovery UI', () => {
   it('removes the audio column and has six matching table cells', async () => {
     await rendered()

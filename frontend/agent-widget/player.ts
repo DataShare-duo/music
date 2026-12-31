@@ -8,6 +8,7 @@ type Track = {
   source_name: string
   web_url: string
   playback: 'available' | 'catalog' | 'unavailable'
+  downloadable?: boolean
 }
 
 const audio = document.querySelector<HTMLAudioElement>('#audio')!
@@ -34,6 +35,23 @@ async function play(track: Track, web: URL) {
       status.textContent = '当前无法起播，可以在听见中打开'
     }
   }
+}
+
+function openLink(label: string, url: URL, onClick?: () => void) {
+  const link = text('a', label)
+  link.href = url.href
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.addEventListener('click', (event) => {
+    onClick?.()
+    if (!app.getHostCapabilities()?.openLinks) return
+    event.preventDefault()
+    const reportError = () => (status.textContent = '可以复制该链接到浏览器打开')
+    void app.openLink({ url: url.href }).then((result) => {
+      if (result.isError) reportError()
+    }, reportError)
+  })
+  return link
 }
 
 function render(tracks: Track[], message: string) {
@@ -84,24 +102,14 @@ function render(tracks: Track[], message: string) {
     button.setAttribute('aria-label', `播放 ${track.title}`)
     button.addEventListener('click', () => void play(track, web))
     actions.append(button)
-    const link = text('a', '在听见中打开')
-    link.href = web.href
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.addEventListener('click', (event) => {
-      audio.pause()
-      if (!app.getHostCapabilities()?.openLinks) return
-      event.preventDefault()
-      void app.openLink({ url: web.href }).then(
-        (result) => {
-          if (result.isError) status.textContent = '可以复制该链接到浏览器打开'
-        },
-        () => {
-          status.textContent = '可以复制该链接到浏览器打开'
-        },
+    actions.append(openLink('在听见中打开', web, () => audio.pause()))
+    if (track.downloadable) {
+      const file = new URL(
+        `/api/song-downloads/${track.source}/${track.source_track_id}`,
+        web.origin,
       )
-    })
-    actions.append(link)
+      actions.append(openLink('下载', file))
+    }
     row.append(label, actions)
     list.append(row)
   }

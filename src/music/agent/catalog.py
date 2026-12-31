@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlencode, urlsplit
 
 from mutagen import MutagenError
+from mutagen.flac import FLAC
 from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4
 from mutagen.oggflac import OggFLAC
@@ -44,6 +45,7 @@ AUDIO_TYPES = {
     ".mp3": ("audio/mpeg", [MP3]),
     ".ogg": ("audio/ogg", [OggVorbis, OggOpus, OggFLAC]),
     ".m4a": ("audio/mp4", [MP4]),
+    ".flac": ("audio/flac", [FLAC]),
     ".wav": ("audio/wav", [WAVE]),
 }
 logger = logging.getLogger(__name__)
@@ -68,6 +70,7 @@ class MediaEntry(TrackKey):
     credit: str = Field(min_length=1, max_length=400)
     reference: AnyHttpUrl
     tags: list[Keyword] = Field(default_factory=list, max_length=16)
+    downloadable: bool = False
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,7 @@ class AgentSong(TrackKey):
     source_name: str
     web_url: str
     playback: Literal["available", "catalog", "unavailable"]
+    downloadable: bool = False
 
 
 class AgentResults(BaseModel):
@@ -271,6 +275,7 @@ class AgentCatalog:
             source_name=SOURCE_NAMES.get(key.source, "听见公开试听"),
             web_url=f"{self.origin}/?{query}",
             playback=playback,
+            downloadable=bool(audio and audio.entry.downloadable),
         )
 
     def collect(
@@ -518,3 +523,12 @@ class AgentCatalog:
                     return self.song(SongView.model_validate(row), None), None
         previous = self.media.get(key.key)
         return (self.song(previous.entry, None) if previous else None), None
+
+    async def downloadable_entries(self) -> list[MediaEntry]:
+        await self._refresh_media()
+        sources = set(self.service.source_names) | {"library"}
+        return [
+            entry
+            for entry in self.local_entries("all")
+            if entry.downloadable and entry.source in sources and self._file(entry.key)
+        ]
