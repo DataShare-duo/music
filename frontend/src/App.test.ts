@@ -476,14 +476,14 @@ it('opens Web downloads after sharing without interrupting playback', async () =
   const packages = [...root.querySelectorAll<HTMLAnchorElement>('.download-list a')]
   const base = 'https://github.com/DataShare-duo/music/releases/download/'
   expect(packages.map((link) => link.href)).toEqual([
-    base + 'v0.4.0/Tingjian-Windows-x64-v0.4.0.exe',
-    base + 'v0.4.0/Tingjian-Android-v0.4.0-test.apk',
-    base + 'v0.4.0/Tingjian-HarmonyOS-v0.4.0-unsigned.hap',
+    base + 'v0.5.0/Tingjian-Windows-x64-v0.5.0.exe',
+    base + 'v0.5.0/Tingjian-Android-v0.5.0-test.apk',
+    base + 'v0.5.0/Tingjian-HarmonyOS-v0.5.0-unsigned.hap',
   ])
   expect([...root.querySelectorAll('.client-version')].map((label) => label.textContent)).toEqual([
-    'v0.4.0',
-    'v0.4.0',
-    'v0.4.0',
+    'v0.5.0',
+    'v0.5.0',
+    'v0.5.0',
   ])
   expect(root.querySelector('.download-list')?.textContent).toContain('签名后安装')
   expect(root.querySelector('audio')).toBe(audio)
@@ -526,8 +526,8 @@ it('opens the desktop download page with only the Android and HarmonyOS packages
   expect(root.querySelector('#client-downloads-title')?.textContent).toBe('客户端下载')
   const packages = [...root.querySelectorAll<HTMLAnchorElement>('.download-list a')]
   expect(packages.map((item) => item.href.split('/').at(-1))).toEqual([
-    'Tingjian-Android-v0.4.0-test.apk',
-    'Tingjian-HarmonyOS-v0.4.0-unsigned.hap',
+    'Tingjian-Android-v0.5.0-test.apk',
+    'Tingjian-HarmonyOS-v0.5.0-unsigned.hap',
   ])
   expect(packages.every((item) => item.target === '_blank')).toBe(true)
 })
