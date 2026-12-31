@@ -191,7 +191,7 @@ def create_app(
         from music.agent.web import agent_router
 
         mcp_transport = agent_transport(catalog, settings.mcp_widget_path)
-        app.include_router(agent_router(catalog))
+        app.include_router(agent_router(catalog, service, audio_proxy))
         app.router.routes.append(
             Route("/mcp", mcp_transport, methods=["GET", "POST", "DELETE"], include_in_schema=False)
         )

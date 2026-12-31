@@ -262,7 +262,7 @@ class AgentCatalog:
             playback = "available"
             duration = audio.duration
         elif isinstance(row, Song):
-            playback = "catalog"
+            playback = "available"
             duration = row.audio_duration
         action = "view" if playback == "catalog" else "play"
         query = urlencode({action: "1", "s": key.source, "t": key.source_track_id})
@@ -295,7 +295,7 @@ class AgentCatalog:
                 audio = self._recording(row)
             # Song rows come from song_query(). A metadata search or a broken
             # manifest entry alone is never evidence of a verified recording.
-            verified = include_catalog and isinstance(row, Song)
+            verified = isinstance(row, Song)
             if not (audio or verified or include_unverified):
                 continue
             try:
@@ -523,6 +523,34 @@ class AgentCatalog:
                     return self.song(SongView.model_validate(row), None), None
         previous = self.media.get(key.key)
         return (self.song(previous.entry, None) if previous else None), None
+
+    async def live_stream(self, source: str, track_id: str):
+        """Resolve the verified live playback source for a song, or None."""
+        if source not in self.service.source_names or self._file((source, track_id)):
+            return None
+        async with self.service.db.sessions() as db:
+            row = await db.scalar(
+                select(Song).where(Song.source == source, Song.source_track_id == track_id)
+            )
+        if not row or row.verification_state != "available" or not row.verified_track:
+            return None
+        verified = row.verified_track
+        play_source = verified.get("source")
+        play_track_id = verified.get("source_track_id")
+        if not isinstance(play_source, str) or not play_source:
+            play_source = row.source
+        if not isinstance(play_track_id, str) or not play_track_id:
+            play_track_id = row.source_track_id
+        if play_source not in self.service.source_names:
+            return None
+        page = verified.get("source_page_url")
+        locator = {"source_page_url": page} if isinstance(page, str) and page else {}
+        try:
+            async with asyncio.timeout(self.service.settings.full_audio_verify_timeout):
+                audio = await self.service.providers.resolve(play_source, play_track_id, **locator)
+        except (AppError, TimeoutError):
+            return None
+        return play_source, audio
 
     async def downloadable_entries(self) -> list[MediaEntry]:
         await self._refresh_media()

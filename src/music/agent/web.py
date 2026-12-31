@@ -1,7 +1,7 @@
 from html import escape
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
 from music.agent.catalog import (
@@ -22,6 +22,8 @@ from music.agent.catalog import (
     TrackKey,
 )
 from music.core.errors import AppError
+from music.core.streaming import stream_resolved
+from music.providers import HTTPS_ONLY_SOURCES
 
 LISTEN_STYLE = """
     :root{color-scheme:light;color:#254336;background:#f1f5ef;font-family:Inter,"Microsoft YaHei",sans-serif}
@@ -35,7 +37,7 @@ LISTEN_STYLE = """
 """
 
 
-def agent_router(catalog: AgentCatalog) -> APIRouter:
+def agent_router(catalog: AgentCatalog, service, proxy) -> APIRouter:
     router = APIRouter(include_in_schema=False)
 
     @router.get("/api/agent/catalog", response_model=CatalogPage)
@@ -85,6 +87,11 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
             )
             if audio.entry.downloadable:
                 body += f'<p><a href="/api/song-downloads/{s}/{t}" download>下载录音</a></p>'
+        elif song and song.playback == "available":
+            body = (
+                f'<audio controls preload="none" src="/mcp-media/{s}/{t}" '
+                f'aria-label="播放 {title}"></audio>'
+            )
         else:
             body = '<p role="status">当前暂无网页试听</p>'
         return HTMLResponse(
@@ -101,17 +108,28 @@ def agent_router(catalog: AgentCatalog) -> APIRouter:
         )
 
     @router.api_route("/mcp-media/{source}/{track_id}", methods=["GET", "HEAD"])
-    async def media(source: Source, track_id: TrackID):
+    async def media(source: Source, track_id: TrackID, request: Request):
         _, audio = await catalog.track(TrackKey(source=source, source_track_id=track_id))
-        if not audio:
+        if audio:
+            return FileResponse(
+                audio.path,
+                media_type=audio.media_type,
+                headers={
+                    "Cross-Origin-Resource-Policy": "cross-origin",
+                    "Access-Control-Allow-Origin": "*",
+                },
+            )
+        live = await catalog.live_stream(source, track_id)
+        if not live:
             raise AppError("media_unavailable", "当前暂无网页试听", 404)
-        return FileResponse(
-            audio.path,
-            media_type=audio.media_type,
-            headers={
-                "Cross-Origin-Resource-Policy": "cross-origin",
-                "Access-Control-Allow-Origin": "*",
-            },
+        play_source, resolved = live
+        return await stream_resolved(
+            proxy,
+            resolved,
+            request.headers.get("range"),
+            https_only=play_source in HTTPS_ONLY_SOURCES,
+            cors=True,
+            head=request.method == "HEAD",
         )
 
     return router

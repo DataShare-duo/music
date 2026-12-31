@@ -8,7 +8,7 @@ from urllib.parse import urljoin, urlsplit
 
 import anyio
 import httpx
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from music.core.errors import AppError
 from music.db.models import now
@@ -246,3 +246,62 @@ async def stream_audio(service, proxy, playback_id, range_header):
             chunks(), upstream=upstream, status_code=response.status_code, headers=headers
         )
     raise AppError("refresh_exhausted", "音乐链接刷新后仍不可用", 502, playback_id)
+
+
+async def stream_resolved(proxy, audio, range_header, *, https_only=False, cors=False, head=False):
+    """Stream one already-resolved upstream audio URL without a playback session."""
+    options = {"https_only": True} if https_only else {}
+    upstream = await proxy.open(audio.url, audio.headers, range_header, **options)
+    response = upstream.response
+    if response.status_code == 416:
+        await upstream.close()
+        raise AppError("range_not_satisfiable", "当前音频不支持此进度位置，请从头播放", 416)
+    if response.status_code not in (200, 206):
+        code = (
+            "audio_link_expired"
+            if response.status_code in (401, 403, 404, 410)
+            else "upstream_stream_error"
+        )
+        message = f"音频服务器返回 {response.status_code}"
+        await upstream.close()
+        raise AppError(code, message, 502)
+    if response.headers.get("content-encoding", "identity") != "identity":
+        await upstream.close()
+        raise AppError("unsupported_encoding", "上游音频传输编码暂不支持", 502)
+
+    headers = {
+        key: value
+        for key, value in response.headers.items()
+        if key.lower() in ("content-type", "content-length", "content-range", "accept-ranges")
+    }
+    headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+    if cors:
+        headers.update(
+            {
+                "Cross-Origin-Resource-Policy": "cross-origin",
+                "Access-Control-Allow-Origin": "*",
+            }
+        )
+    if "accept-ranges" not in headers:
+        headers["accept-ranges"] = "bytes" if response.status_code == 206 else "none"
+
+    if head:
+        await upstream.close()
+        return Response(status_code=200, headers=headers)
+
+    first = await anext(upstream.iterator, b"")
+    if not first or not audio_content(response.headers, first, range_header):
+        await upstream.close()
+        raise AppError("invalid_audio", "平台返回的内容不是可播放音频", 502)
+
+    async def chunks(stream=upstream, initial=first):
+        try:
+            yield initial
+            async for chunk in stream.iterator:
+                yield chunk
+        finally:
+            await stream.close()
+
+    return AudioStreamingResponse(
+        chunks(), upstream=upstream, status_code=response.status_code, headers=headers
+    )

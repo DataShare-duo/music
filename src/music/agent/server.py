@@ -146,7 +146,7 @@ def agent_transport(catalog: AgentCatalog, widget: Path):
         title="浏览听见曲库",
         description=(
             "仅用于浏览已验证曲目或查询收录数量，可按关键词和来源筛选，每页 20 首。"
-            "total 是去重后的曲目数，playable_count 是播放器可播数。catalog 仅供查看详情。"
+            "total 是去重后的曲目数，playable_count 是播放器可播数。"
             "要听歌时使用 search_songs 或 recommend_songs。"
         ),
         annotations=READ_ONLY,
